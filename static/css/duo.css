@@ -140,6 +140,16 @@ a:hover { color: var(--paper); }
 .grid--games { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
 .grid--lanes { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 
+/* Auth / account pages (login, signup, and every allauth page) share one
+   centred card width so the whole sign-in surface reads as one system. */
+.auth-shell { max-width: 460px; margin-inline: auto; }
+.auth-shell input { margin-top: 0.15rem; }
+.auth-shell p { margin: 0.2rem 0; }
+/* Stack the action buttons full-width so a submit <button> and a following
+   <a class="btn"> (inline by default) don't overlap. */
+.auth-shell button, .auth-shell .btn { display: block; width: 100%; text-align: center; }
+.auth-shell form button { margin-top: 0.5rem; }
+
 .game-card { display: flex; flex-direction: column; gap: 0.6rem; height: 100%; }
 .game-card p { margin: 0; color: var(--muted); }
 .game-card form { margin-top: auto; display: grid; gap: 0.5rem; }
@@ -176,11 +186,24 @@ input, select, textarea {
   padding: 0.65rem 0.8rem;
   width: 100%;
 }
+/* Radios and checkboxes are not text fields: they must not stretch to 100%
+   width or take text-field padding, or they render as huge misaligned boxes. */
+input[type="radio"], input[type="checkbox"] {
+  width: auto;
+  padding: 0;
+  accent-color: var(--ink-one);
+}
 input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible {
   outline: 2px solid var(--ink-two);
   outline-offset: 2px;
 }
 input.numeric { font-family: var(--mono); font-size: 1.4rem; letter-spacing: 0.08em; }
+
+/* Django's RadioSelect renders a <ul>; make each choice a tidy inline row
+   instead of a bulleted list with full-width controls. */
+ul[id^="id_"] { list-style: none; margin: 0.2rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; }
+ul[id^="id_"] li { margin: 0; }
+ul[id^="id_"] label { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; }
 
 .row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 .verdicts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }

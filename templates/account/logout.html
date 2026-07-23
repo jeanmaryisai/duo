@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Déconnexion · Duo{% endblock %}
 {% block content %}
-  <section class="card card--shared stack" style="max-width:420px;margin-inline:auto">
+  <section class="card card--shared stack auth-shell">
     <h2>Se déconnecter ?</h2>
     <form method="post" class="stack">
       {% csrf_token %}
