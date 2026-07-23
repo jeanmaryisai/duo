@@ -89,10 +89,15 @@ make run                        # daphne on :8000
 make test                       # pytest — engine/sim/security tests, no DB needed
 ```
 
-Google sign-in needs real credentials in `.env` (`GOOGLE_CLIENT_ID` /
-`GOOGLE_CLIENT_SECRET`) before it works; until then, the regular
-email/password login (also enabled, by design — see README) works for local
-testing without any Google setup.
+Google sign-in reads `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` from `.env`.
+On this machine those are populated (reused from the alerti-Back_end OAuth
+client). The one remaining manual step is in the Google Cloud Console: that
+OAuth client must list duo's callback as an **Authorized redirect URI** —
+`http://localhost:8000/accounts/google/login/callback/` for local, plus the
+deployed equivalent. Without it Google returns `Error 400:
+redirect_uri_mismatch` (the creds are valid; only the URI whitelist is
+missing). Email/password login (also enabled, by design) works regardless,
+so Google is not required for local testing.
 
 ## Known gaps (unchanged from the original design, not regressions)
 
