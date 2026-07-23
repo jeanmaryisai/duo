@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+  {% if couple %}
+    <section class="card card--shared stack">
+      <p class="eyebrow">Votre duo</p>
+      <h2>{{ couple }}</h2>
+      {% if couple.is_complete %}
+        <p>Vous êtes deux. Tout est prêt.</p>
+      {% else %}
+        <p>Donne ce code à ton duo, à voix haute de préférence :</p>
+        <p class="mono" style="font-size:2.4rem;letter-spacing:.35em">{{ couple.invite_code }}</p>
+      {% endif %}
+      <form method="post"><!-- leaving is deliberate and irreversible -->
+        {% csrf_token %}
+        <input type="hidden" name="action" value="leave">
+        <button class="btn-ghost">Quitter ce duo</button>
+      </form>
+    </section>
+  {% else %}
+    <div class="grid grid--games">
+      <section class="card card--one stack">
+        <h2>Créer un duo</h2>
+        <p class="muted">Tu obtiendras un code à six lettres à transmettre.</p>
+        <form method="post" class="stack">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="create">
+          <input type="text" name="name" placeholder="Nom du duo (facultatif)" maxlength="60">
+          <button class="btn-one">Créer</button>
+        </form>
+      </section>
+      <section class="card card--two stack">
+        <h2>Rejoindre</h2>
+        <p class="muted">Entre le code que ton duo vient de te lire.</p>
+        <form method="post" class="stack">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="join">
+          <input type="text" name="code" class="mono" placeholder="ABC234" maxlength="8" autocapitalize="characters">
+          <button class="btn-two">Rejoindre</button>
+        </form>
+      </section>
+    </div>
+  {% endif %}
+{% endblock %}

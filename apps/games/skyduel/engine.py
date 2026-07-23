@@ -1,0 +1,92 @@
+"""Sky duel bridges the realtime arena back into the turn-based match model.
+
+The dogfight itself never touches Match.state per frame — that would be a
+write storm. The consumer keeps the arena in memory and posts one final
+result, which is what the leaderboard consumes.
+"""
+from __future__ import annotations
+
+from apps.games.core.engine import ActionError, BaseEngine, Event, Outcome, action
+from apps.games.core.registry import GameMode, GameSpec
+
+MODES = (
+    GameMode(
+        slug="duel",
+        label="Duel",
+        description="Sept touches. Le ciel s'enroule sur lui-même : sortir à droite, c'est revenir à gauche.",
+        config={"target_kills": 7},
+    ),
+    GameMode(
+        slug="tranquille",
+        label="Tranquille",
+        description="Trois touches, cadence de tir plus lente. Pour parler en même temps.",
+        config={"target_kills": 3, "slow": True},
+    ),
+)
+
+
+class SkyDuelEngine(BaseEngine):
+    slug = "skyduel"
+
+    def initial_state(self, match) -> dict:
+        return {
+            "started": False,
+            "turn": None,
+            "ready": {},
+            "score": {str(u.pk): {"kills": 0, "deaths": 0} for u in match.couple.members()},
+        }
+
+    @action("ready")
+    def ready(self, match, actor, payload) -> Outcome:
+        match.state["ready"][str(actor.pk)] = bool(payload.get("ready", True))
+        events = [Event("sky.ready", {"user": actor.pk})]
+        if len(match.state["ready"]) == 2 and all(match.state["ready"].values()):
+            match.state["started"] = True
+            events.append(Event("sky.launch", {}))
+        return Outcome(events=events)
+
+    @action("result")
+    def result(self, match, actor, payload) -> Outcome:
+        """Posted once by the arena, not by a browser."""
+        if not payload.get("_trusted"):
+            raise ActionError("Résultat refusé.")
+        match.state["score"] = payload["score"]
+        match.state["winner"] = payload.get("winner")
+        return Outcome(events=[Event("sky.result", {"score": payload["score"]})], finished=True)
+
+    def public_state(self, match, viewer) -> dict:
+        return {
+            "started": match.state.get("started", False),
+            "ready": match.state.get("ready", {}),
+            "score": match.state.get("score", {}),
+            "winner": match.state.get("winner"),
+        }
+
+    def results(self, match) -> list[dict]:
+        score = match.state.get("score", {})
+        winner = match.state.get("winner")
+        rows = []
+        for user_id, tally in score.items():
+            uid = int(user_id)
+            is_win = winner is not None and uid == int(winner)
+            rows.append(
+                {
+                    "user_id": uid,
+                    "score": 40 + 12 * tally.get("kills", 0) - 3 * tally.get("deaths", 0),
+                    "outcome": "win" if is_win else ("draw" if winner is None else "loss"),
+                    "detail": tally,
+                }
+            )
+        return rows
+
+
+SPEC = GameSpec(
+    slug="skyduel",
+    name="Duel aérien",
+    tagline="Deux avions, un ciel qui boucle. Le seul jeu où le téléphone sert à crier.",
+    engine=SkyDuelEngine,
+    template="games/skyduel.html",
+    modes=MODES,
+    realtime=True,
+    order=30,
+)

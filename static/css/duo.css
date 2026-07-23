@@ -1,0 +1,302 @@
+/* =========================================================================
+   Duo — visual system
+   Two inks on one sheet. Where they overlap you get a third colour: that
+   overprint is the whole point of an app for two people, so it carries every
+   shared surface (the line, joint results, the room chrome).
+   Ink one is assigned to one partner, ink two to the other; a player never
+   changes colour between screens.
+   ========================================================================= */
+
+:root {
+  --ink-deep: #140a2b;
+  --overprint: #241546;
+  --surface: #2d1a58;
+  --surface-hi: #3a2270;
+  --ink-one: #ff48b0;
+  --ink-two: #12c2e9;
+  --blend: #7b5cff;
+  --paper: #f3ecf9;
+  --muted: #a08fc4;
+  --warn: #ffc857;
+
+  --shell: min(1180px, 100% - 2.5rem);
+  --radius: 14px;
+  --radius-sm: 8px;
+  --step: 0.75rem;
+
+  --display: "Bricolage Grotesque", "Space Grotesk", system-ui, sans-serif;
+  --body: "Space Grotesk", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  font-family: var(--body);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--paper);
+  background:
+    radial-gradient(1100px 620px at 12% -8%, rgba(255, 72, 176, 0.16), transparent 62%),
+    radial-gradient(920px 560px at 92% 4%, rgba(18, 194, 233, 0.14), transparent 60%),
+    var(--ink-deep);
+}
+
+/* Static print grain. Not animated — a riso sheet does not shimmer. */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.05;
+  background-image: radial-gradient(circle at 1px 1px, var(--paper) 1px, transparent 0);
+  background-size: 4px 4px;
+  mix-blend-mode: screen;
+}
+
+h1, h2, h3, .display {
+  font-family: var(--display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  margin: 0 0 0.4em;
+}
+
+h1 { font-size: clamp(2.1rem, 5vw, 3.4rem); }
+h2 { font-size: clamp(1.4rem, 2.6vw, 1.9rem); }
+h3 { font-size: 1.1rem; }
+
+a { color: var(--ink-two); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { color: var(--paper); }
+
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 0.5rem;
+}
+
+.shell { width: var(--shell); margin-inline: auto; }
+.stack > * + * { margin-top: var(--step); }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* --- chrome ------------------------------------------------------------ */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 1rem 0;
+  border-bottom: 1px solid rgba(243, 236, 249, 0.1);
+}
+.topbar nav { display: flex; gap: 1rem; margin-left: auto; flex-wrap: wrap; }
+.wordmark {
+  font-family: var(--display);
+  font-size: 1.3rem;
+  letter-spacing: -0.04em;
+  color: var(--paper);
+  text-decoration: none;
+}
+.wordmark span { color: var(--ink-one); }
+
+/* --- the line: signature element --------------------------------------- */
+/* A phone line drawn between the two mascots. Slack when nobody is on turn,
+   taut when it is yours, and it carries a pulse when a message lands. */
+.line-stage {
+  position: relative;
+  height: 132px;
+  margin: 0.75rem 0 1.25rem;
+  overflow: hidden;
+}
+.line-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.line-stage .mascot-layer { position: absolute; inset: 0; }
+.mascot {
+  position: absolute;
+  width: 64px;
+  height: 64px;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+.mascot svg { width: 100%; height: 100%; overflow: visible; }
+
+/* --- cards ------------------------------------------------------------- */
+.card {
+  background: linear-gradient(180deg, rgba(58, 34, 112, 0.85), rgba(45, 26, 88, 0.85));
+  border: 1px solid rgba(243, 236, 249, 0.09);
+  border-radius: var(--radius);
+  padding: 1.25rem;
+}
+.card--one { border-left: 3px solid var(--ink-one); }
+.card--two { border-left: 3px solid var(--ink-two); }
+.card--shared { border-left: 3px solid var(--blend); }
+
+.grid { display: grid; gap: 1rem; }
+.grid--games { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.grid--lanes { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+
+.game-card { display: flex; flex-direction: column; gap: 0.6rem; height: 100%; }
+.game-card p { margin: 0; color: var(--muted); }
+.game-card form { margin-top: auto; display: grid; gap: 0.5rem; }
+
+/* --- controls ---------------------------------------------------------- */
+button, .btn {
+  font: 600 0.95rem/1 var(--body);
+  color: var(--ink-deep);
+  background: var(--paper);
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: 0.7rem 1.05rem;
+  cursor: pointer;
+  transition: transform 120ms ease, background 120ms ease;
+}
+button:hover, .btn:hover { transform: translateY(-1px); background: #fff; }
+button:active { transform: translateY(0); }
+button:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+.btn-ghost {
+  background: transparent;
+  color: var(--paper);
+  border: 1px solid rgba(243, 236, 249, 0.28);
+}
+.btn-ghost:hover { background: rgba(243, 236, 249, 0.1); }
+.btn-one { background: var(--ink-one); color: #250b18; }
+.btn-two { background: var(--ink-two); color: #06222a; }
+
+input, select, textarea {
+  font: 400 1rem var(--body);
+  color: var(--paper);
+  background: rgba(20, 10, 43, 0.6);
+  border: 1px solid rgba(243, 236, 249, 0.18);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem 0.8rem;
+  width: 100%;
+}
+input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible {
+  outline: 2px solid var(--ink-two);
+  outline-offset: 2px;
+}
+input.numeric { font-family: var(--mono); font-size: 1.4rem; letter-spacing: 0.08em; }
+
+.row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.verdicts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
+
+/* --- attempt ledger ---------------------------------------------------- */
+.ledger { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 0.9rem; }
+.ledger th {
+  text-align: left;
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding-bottom: 0.35rem;
+  font-weight: 500;
+}
+.ledger td { padding: 0.35rem 0.5rem 0.35rem 0; border-top: 1px solid rgba(243, 236, 249, 0.08); }
+.ledger .n { font-size: 1.05rem; }
+.verdict { font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.verdict--higher { color: var(--ink-two); }
+.verdict--lower { color: var(--ink-one); }
+.verdict--hit { color: var(--warn); }
+.verdict--miss { color: var(--muted); }
+
+.pegs { display: inline-flex; gap: 3px; vertical-align: middle; }
+.peg { width: 9px; height: 9px; border-radius: 50%; background: rgba(243, 236, 249, 0.18); }
+.peg--exact { background: var(--warn); }
+.peg--near { background: var(--blend); }
+
+.empty {
+  padding: 1.5rem 0;
+  color: var(--muted);
+  border-top: 1px dashed rgba(243, 236, 249, 0.18);
+}
+
+/* --- turn banner ------------------------------------------------------- */
+.turn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 0.4rem 0.75rem;
+  border-radius: 100px;
+  border: 1px solid currentColor;
+}
+.turn--yours { color: var(--warn); }
+.turn--theirs { color: var(--muted); }
+
+/* --- chat -------------------------------------------------------------- */
+.chat { display: flex; flex-direction: column; height: min(60vh, 520px); }
+.chat__log {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-right: 0.4rem;
+  scrollbar-width: thin;
+}
+.bubble {
+  max-width: 78%;
+  padding: 0.55rem 0.8rem;
+  border-radius: 14px;
+  background: rgba(20, 10, 43, 0.55);
+  border: 1px solid rgba(243, 236, 249, 0.09);
+}
+.bubble--mine { align-self: flex-end; border-color: color-mix(in srgb, var(--ink-one) 45%, transparent); }
+.bubble--theirs { align-self: flex-start; border-color: color-mix(in srgb, var(--ink-two) 45%, transparent); }
+.bubble--emote { background: none; border: none; font-size: 2.4rem; padding: 0; }
+.bubble__meta { font-family: var(--mono); font-size: 0.62rem; color: var(--muted); letter-spacing: 0.1em; }
+.bubble__reactions { display: flex; gap: 0.25rem; margin-top: 0.3rem; }
+.bubble__reactions button { padding: 0.1rem 0.35rem; font-size: 0.8rem; border-radius: 100px; background: rgba(243, 236, 249, 0.12); color: var(--paper); }
+.chat__composer { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
+.emote-bar { display: flex; gap: 0.3rem; flex-wrap: wrap; margin-top: 0.5rem; }
+.emote-bar button { font-size: 1.15rem; padding: 0.3rem 0.5rem; background: rgba(243, 236, 249, 0.1); color: var(--paper); }
+
+/* Reactions that fly across the room. One element, one flight, then removed. */
+.reaction-field { position: fixed; inset: 0; pointer-events: none; z-index: 40; overflow: hidden; }
+.floater { position: absolute; font-size: 2rem; will-change: transform, opacity; }
+
+/* --- leaderboard ------------------------------------------------------- */
+.board { width: 100%; border-collapse: collapse; }
+.board th, .board td { padding: 0.6rem 0.5rem; text-align: left; border-bottom: 1px solid rgba(243, 236, 249, 0.08); }
+.board th { font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.board td.num { font-family: var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+.rank { font-family: var(--display); font-size: 1.1rem; color: var(--blend); }
+
+/* --- arena ------------------------------------------------------------- */
+.arena { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #0b0620; border-radius: var(--radius); overflow: hidden; }
+.arena canvas { width: 100%; height: 100%; display: block; }
+.arena__hud {
+  position: absolute; inset: 0.75rem 0.75rem auto; display: flex; justify-content: space-between;
+  font-family: var(--mono); font-size: 0.8rem; letter-spacing: 0.1em; pointer-events: none;
+}
+
+.flash { animation: flash 420ms ease-out; }
+@keyframes flash { from { background-color: rgba(255, 200, 87, 0.22); } to { background-color: transparent; } }
+
+.toast {
+  position: fixed; bottom: 1.25rem; left: 50%; transform: translateX(-50%);
+  background: var(--surface-hi); border: 1px solid var(--warn); color: var(--paper);
+  padding: 0.6rem 1rem; border-radius: 100px; z-index: 60;
+}
+
+@media (max-width: 640px) {
+  :root { --shell: calc(100% - 1.5rem); }
+  .verdicts { grid-template-columns: 1fr 1fr; }
+  .line-stage { height: 104px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

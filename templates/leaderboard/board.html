@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Tableau · Duo{% endblock %}
+{% block content %}
+  <section class="card card--shared stack">
+    <p class="eyebrow">Entre vous deux</p>
+    <table class="board">
+      <thead><tr><th></th><th>Joueur</th><th class="num">Parties</th><th class="num">V</th><th class="num">N</th><th class="num">D</th><th class="num">Points</th></tr></thead>
+      <tbody>
+        {% for row in duo_rows %}
+          <tr>
+            <td class="rank">{{ forloop.counter }}</td>
+            <td>{{ row.user.short_name }}</td>
+            <td class="num">{{ row.played }}</td>
+            <td class="num">{{ row.wins }}</td>
+            <td class="num">{{ row.draws }}</td>
+            <td class="num">{{ row.losses }}</td>
+            <td class="num">{{ row.points }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="muted">Rien encore. Terminez une partie et cette ligne se remplira.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  {% for block in per_game %}
+    <section class="card stack">
+      <p class="eyebrow">{{ block.spec.name }}</p>
+      <table class="board">
+        <tbody>
+          {% for row in block.rows %}
+            <tr><td>{{ row.user.short_name }}</td><td class="num">{{ row.wins }} victoires</td><td class="num">{{ row.points }} pts</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  {% endfor %}
+
+  <section class="card card--two stack">
+    <p class="eyebrow">Tous les joueurs</p>
+    <table class="board">
+      <thead><tr><th></th><th>Joueur</th><th class="num">Parties</th><th class="num">Victoires</th><th class="num">Points</th></tr></thead>
+      <tbody>
+        {% for row in players %}
+          <tr>
+            <td class="rank">{{ forloop.counter }}</td>
+            <td>{{ row.user__display_name|default:"Anonyme" }}</td>
+            <td class="num">{{ row.played }}</td>
+            <td class="num">{{ row.wins }}</td>
+            <td class="num">{{ row.points }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card card--one stack">
+    <p class="eyebrow">Tous les duos</p>
+    <table class="board">
+      <tbody>
+        {% for row in couples %}
+          <tr>
+            <td class="rank">{{ forloop.counter }}</td>
+            <td>{{ row.match__couple__name|default:"Duo sans nom" }}</td>
+            <td class="num">{{ row.played }} parties</td>
+            <td class="num">{{ row.points }} pts</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+{% endblock %}

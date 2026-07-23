@@ -1,0 +1,153 @@
+"""The one path an action takes.
+
+Views and websocket consumers both call `apply_action`. It locks the match,
+hands the action to the engine, persists the ledger, and pushes the resulting
+state to both partners. Nothing else in the codebase writes to Match.state.
+"""
+from __future__ import annotations
+
+import logging
+
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
+from django.db import transaction
+
+from apps.couples.permissions import require_membership
+
+from .engine import ActionError, Outcome
+from .models import Match, MatchEvent, MatchScore, MatchStatus
+from .registry import registry
+
+log = logging.getLogger(__name__)
+
+
+@transaction.atomic
+def create_match(couple, user, game_slug: str, mode: str | None = None, config: dict | None = None) -> Match:
+    require_membership(user, couple)
+    if not couple.is_complete():
+        raise ActionError("Il faut être deux. Envoie ton code d'invitation.")
+
+    spec = registry.get(game_slug)
+    mode = mode or spec.default_mode
+    game_mode = spec.mode(mode)
+    engine = spec.engine()
+
+    merged = engine.default_config(game_mode)
+    merged.update(config or {})
+
+    match = Match(couple=couple, game=spec.slug, mode=mode, config=merged, created_by=user)
+    match.state = engine.initial_state(match)
+    match.save()
+    _record(match, user, [_event("match.created", {"game": spec.slug, "mode": mode})])
+    return match
+
+
+@transaction.atomic
+def apply_action(match_id: int, user, name: str, payload: dict) -> Outcome:
+    match = Match.objects.select_for_update().select_related("couple").get(pk=match_id)
+    require_membership(user, match.couple)
+    if not match.is_open:
+        raise ActionError("Cette partie est terminée.")
+
+    engine = match.engine
+    outcome = engine.dispatch(match, user, name, payload)
+
+    if match.status == MatchStatus.SETUP and match.state.get("started"):
+        match.status = MatchStatus.LIVE
+    match.save(update_fields=["state", "status"])
+
+    _record(match, user, outcome.events)
+
+    if outcome.finished:
+        _settle(match, engine)
+
+    transaction.on_commit(lambda: broadcast_state(match.pk))
+    return outcome
+
+
+def _event(kind, payload=None, audience=None):
+    from .engine import Event
+
+    return Event(kind=kind, payload=payload or {}, audience=audience)
+
+
+def _record(match: Match, actor, events) -> None:
+    seq = match.next_seq()
+    rows = []
+    for offset, event in enumerate(events):
+        rows.append(
+            MatchEvent(
+                match=match,
+                seq=seq + offset,
+                actor=actor,
+                kind=event.kind,
+                payload=event.payload,
+                audience=event.audience,
+            )
+        )
+    MatchEvent.objects.bulk_create(rows)
+
+
+def _settle(match: Match, engine) -> None:
+    results = engine.results(match)
+    winner_id = next((r["user_id"] for r in results if r["outcome"] == "win"), None)
+    for result in results:
+        MatchScore.objects.update_or_create(
+            match=match,
+            user_id=result["user_id"],
+            defaults={
+                "points": result.get("score", 0),
+                "outcome": result["outcome"],
+                "detail": result.get("detail", {}),
+            },
+        )
+    winner = None
+    if winner_id is not None:
+        winner = next((u for u in match.couple.members() if u.pk == winner_id), None)
+    match.finish(winner=winner)
+
+
+def state_for(match: Match, user) -> dict:
+    """Everything a client needs to render one match, redacted for `user`."""
+    engine = match.engine
+    events = [
+        {
+            "seq": e.seq,
+            "kind": e.kind,
+            "actor": e.actor_id,
+            "payload": e.payload,
+            "at": e.created_at.isoformat(),
+        }
+        for e in match.events.all()
+        if e.visible_to(user)
+    ]
+    return {
+        "id": match.pk,
+        "game": match.game,
+        "mode": match.mode,
+        "status": match.status,
+        "config": match.config,
+        "state": engine.public_state(match, user),
+        "events": events,
+        "you": user.pk,
+        "winner": match.winner_id,
+    }
+
+
+def broadcast_state(match_id: int) -> None:
+    """Push a per-viewer state to each partner. Redaction happens per user, so
+    we cannot send one shared payload to the group."""
+    match = Match.objects.select_related("couple").get(pk=match_id)
+    layer = get_channel_layer()
+    if layer is None:  # tests / management commands
+        return
+    for member in match.couple.members():
+        try:
+            async_to_sync(layer.group_send)(
+                f"user.{member.pk}",
+                {"type": "match.state", "payload": state_for(match, member)},
+            )
+        except Exception:  # noqa: BLE001
+            # A broken channel layer must never roll back a completed move;
+            # the client re-syncs on its next reconnect.
+            log.warning("Could not push match %s to user %s", match_id, member.pk)

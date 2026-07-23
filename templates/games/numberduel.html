@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Nombre juste · Duo{% endblock %}
+{% block content %}
+  {% include "partials/line_stage.html" %}
+
+  <section class="stack" data-nd-root>
+    <div class="row">
+      <h2 style="margin:0">Nombre juste</h2>
+      <span class="turn" data-nd="turn">…</span>
+      <span class="muted mono">{{ match.config.min }} – {{ match.config.max }} · {{ match.mode }}</span>
+    </div>
+
+    <p class="muted" style="max-width:60ch">
+      Appelez-vous. Dites votre essai à voix haute, écoutez la réponse, puis inscrivez-la ici.
+      L'application ne vous dira jamais si c'est plus haut ou plus bas — elle tient le carnet, c'est tout.
+    </p>
+
+    <form class="card card--one row" data-nd="lock">
+      <label for="nd-secret">Ton nombre</label>
+      <input id="nd-secret" class="numeric" type="number" inputmode="numeric" required
+             min="{{ match.config.min }}" max="{{ match.config.max }}" style="max-width:9rem">
+      <button class="btn-one">Verrouiller</button>
+    </form>
+
+    <div class="card card--two stack" data-nd="guess">
+      <label for="nd-guess">Ce que tu viens de proposer</label>
+      <input id="nd-guess" class="numeric" type="number" inputmode="numeric"
+             min="{{ match.config.min }}" max="{{ match.config.max }}" style="max-width:9rem">
+      <p class="muted" style="margin:0">Et ce qu'il ou elle t'a répondu :</p>
+      <div class="verdicts">
+        <button type="button" data-verdict="higher">Plus haut</button>
+        <button type="button" data-verdict="lower">Plus bas</button>
+        <button type="button" data-verdict="miss">Non</button>
+        <button type="button" class="btn-two" data-verdict="hit">C'est ça</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <button type="button" class="btn-ghost" data-nd="undo">Effacer mon dernier essai</button>
+      <button type="button" class="btn-ghost" data-nd="concede">J'abandonne cette manche</button>
+      <button type="button" class="btn-ghost" data-nd="reveal">Révéler mon nombre</button>
+    </div>
+
+    <div class="grid grid--lanes">
+      <article class="card card--one" data-nd="mine"></article>
+      <article class="card card--two" data-nd="theirs"></article>
+    </div>
+  </section>
+
+  {% include "partials/chat.html" %}
+
+  {{ bootstrap|json_script:"bootstrap" }}
+  <script type="module">
+    import { bootRoom } from "{% static 'js/room.js' %}";
+    import { mountNumberDuel } from "{% static 'js/games/numberduel.js' %}";
+    const { bus, socket } = bootRoom({
+      stageEl: document.querySelector('[data-stage]'),
+      chatEl: document.querySelector('[data-chat-root]'),
+      you: {{ user.pk }},
+    });
+    mountNumberDuel({
+      root: document.querySelector('[data-nd-root]'),
+      bus, socket,
+      bootstrap: JSON.parse(document.getElementById('bootstrap').textContent),
+    });
+  </script>
+{% endblock %}

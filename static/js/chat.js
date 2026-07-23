@@ -1,0 +1,109 @@
+/* Chat view. Owns the DOM under .chat and nothing else. */
+const EMOTES = ['❤️', '😂', '🥺', '🔥', '👏', '😭', '😘', '🤨', '🎉', '💀'];
+
+export function mountChat({ root, socket, bus, you, names }) {
+  const log = root.querySelector('.chat__log');
+  const input = root.querySelector('[data-chat="input"]');
+  const send = root.querySelector('[data-chat="send"]');
+  const bar = root.querySelector('.emote-bar');
+  const seen = new Map();
+
+  EMOTES.forEach((emoji) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = emoji;
+    button.title = `Envoyer ${emoji}`;
+    button.addEventListener('click', () => socket.send('chat.send', { body: emoji, kind: 'emote' }));
+    bar.appendChild(button);
+  });
+
+  const atBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+
+  function render(message) {
+    const existing = seen.get(message.id);
+    const node = existing || document.createElement('div');
+    const mine = message.author === you;
+    node.className = `bubble ${mine ? 'bubble--mine' : 'bubble--theirs'}${message.kind === 'emote' ? ' bubble--emote' : ''}`;
+    node.dataset.id = message.id;
+
+    const time = new Date(message.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    node.innerHTML = message.kind === 'emote'
+      ? `<span>${message.body}</span>`
+      : `<div class="bubble__meta">${names[message.author] || 'Duo'} · ${time}</div><div class="bubble__body"></div>`;
+    if (message.kind !== 'emote') node.querySelector('.bubble__body').textContent = message.body;
+
+    if (message.reactions?.length) {
+      const wrap = document.createElement('div');
+      wrap.className = 'bubble__reactions';
+      const counts = message.reactions.reduce((acc, r) => ({ ...acc, [r.emoji]: (acc[r.emoji] || 0) + 1 }), {});
+      Object.entries(counts).forEach(([emoji, count]) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.textContent = count > 1 ? `${emoji} ${count}` : emoji;
+        chip.addEventListener('click', () => socket.send('chat.react', { message: message.id, emoji }));
+        wrap.appendChild(chip);
+      });
+      node.appendChild(wrap);
+    }
+
+    if (!existing) {
+      node.addEventListener('dblclick', () => socket.send('chat.react', { message: message.id, emoji: '❤️' }));
+      log.appendChild(node);
+      seen.set(message.id, node);
+    }
+  }
+
+  function submit() {
+    const body = input.value.trim();
+    if (!body) return;
+    socket.send('chat.send', { body });
+    input.value = '';
+  }
+
+  send.addEventListener('click', submit);
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submit(); }
+  });
+
+  bus.on('room.ready', (payload) => {
+    log.innerHTML = '';
+    seen.clear();
+    payload.messages.forEach(render);
+    log.scrollTop = log.scrollHeight;
+  });
+
+  bus.on('chat.message', (message) => {
+    const stick = atBottom();
+    render(message);
+    if (stick) log.scrollTop = log.scrollHeight;
+    if (message.author !== you) bus.emit('room.incoming', message);
+    if (message.kind === 'emote') bus.emit('room.floater', { emoji: message.body, mine: message.author === you });
+  });
+}
+
+/* Reactions that cross the screen. Each floater is a single element with one
+   transition; it removes itself on finish, so nothing accumulates. */
+export function mountFloaters(bus) {
+  const field = document.createElement('div');
+  field.className = 'reaction-field';
+  document.body.appendChild(field);
+
+  bus.on('room.floater', ({ emoji, mine }) => {
+    const node = document.createElement('div');
+    node.className = 'floater';
+    node.textContent = emoji;
+    const startX = mine ? window.innerWidth * 0.78 : window.innerWidth * 0.22;
+    node.style.left = `${startX}px`;
+    node.style.top = `${window.innerHeight - 120}px`;
+    field.appendChild(node);
+    const drift = (Math.random() - 0.5) * 180;
+    node.animate(
+      [
+        { transform: 'translate(0,0) scale(0.6)', opacity: 0 },
+        { transform: `translate(${drift * 0.4}px, -120px) scale(1.25)`, opacity: 1, offset: 0.25 },
+        { transform: `translate(${drift}px, -${window.innerHeight * 0.55}px) scale(0.9)`, opacity: 0 },
+      ],
+      { duration: 2400, easing: 'cubic-bezier(.22,.61,.36,1)' },
+    ).finished.then(() => node.remove()).catch(() => node.remove());
+  });
+}

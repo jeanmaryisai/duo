@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}
+  <section class="card card--shared stack">
+    <h2>Ton profil</h2>
+    <form method="post" class="stack">{% csrf_token %}{{ form.as_p }}<button>Enregistrer</button></form>
+  </section>
+{% endblock %}

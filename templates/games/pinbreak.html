@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Code secret · Duo{% endblock %}
+{% block content %}
+  {% include "partials/line_stage.html" %}
+
+  <section class="stack" data-pb-root>
+    <div class="row">
+      <h2 style="margin:0">Code secret</h2>
+      <span class="turn" data-pb="turn">…</span>
+      <span class="muted mono">{{ match.config.length }} chiffres · {{ match.mode }}</span>
+    </div>
+
+    <p class="muted" style="max-width:62ch">
+      Un point doré : bon chiffre, bonne place. Un point violet : bon chiffre, mauvaise place.
+      C'est votre duo qui compte et qui vous le dit — vous ne faites que l'inscrire.
+    </p>
+
+    <form class="card card--one row" data-pb="lock">
+      <label for="pb-secret">Ton code</label>
+      <input id="pb-secret" class="numeric" name="code" inputmode="numeric" pattern="[0-9]*"
+             maxlength="{{ match.config.length }}" required style="max-width:10rem">
+      <button class="btn-one">Verrouiller</button>
+    </form>
+
+    <form class="card card--two stack" data-pb="guess">
+      <div class="row">
+        <label for="pb-code">Code proposé</label>
+        <input id="pb-code" class="numeric" name="code" inputmode="numeric" pattern="[0-9]*"
+               maxlength="{{ match.config.length }}" required style="max-width:10rem">
+      </div>
+      <div class="row">
+        <label for="pb-exact">Bien placés</label>
+        <input id="pb-exact" name="exact" type="number" min="0" max="{{ match.config.length }}" value="0" required style="max-width:5rem">
+        <label for="pb-misplaced">Mal placés</label>
+        <input id="pb-misplaced" name="misplaced" type="number" min="0" max="{{ match.config.length }}" value="0" required style="max-width:5rem">
+        <button class="btn-two">Inscrire</button>
+      </div>
+    </form>
+
+    <div class="row">
+      <button type="button" class="btn-ghost" data-pb="undo">Effacer mon dernier essai</button>
+      <button type="button" class="btn-ghost" data-pb="reveal">Révéler mon code</button>
+    </div>
+
+    <div class="grid grid--lanes">
+      <article class="card card--one" data-pb="mine"></article>
+      <article class="card card--two" data-pb="theirs"></article>
+    </div>
+  </section>
+
+  {% include "partials/chat.html" %}
+
+  {{ bootstrap|json_script:"bootstrap" }}
+  <script type="module">
+    import { bootRoom } from "{% static 'js/room.js' %}";
+    import { mountPinBreak } from "{% static 'js/games/pinbreak.js' %}";
+    const { bus, socket } = bootRoom({
+      stageEl: document.querySelector('[data-stage]'),
+      chatEl: document.querySelector('[data-chat-root]'),
+      you: {{ user.pk }},
+    });
+    mountPinBreak({
+      root: document.querySelector('[data-pb-root]'),
+      bus, socket,
+      bootstrap: JSON.parse(document.getElementById('bootstrap').textContent),
+    });
+  </script>
+{% endblock %}

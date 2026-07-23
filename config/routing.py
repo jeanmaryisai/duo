@@ -1,0 +1,5 @@
+"""Aggregates websocket routes declared by each app."""
+from apps.games.skyduel.routing import websocket_urlpatterns as skyduel_ws
+from apps.realtime.routing import websocket_urlpatterns as realtime_ws
+
+websocket_urlpatterns = [*realtime_ws, *skyduel_ws]

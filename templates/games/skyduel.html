@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Duel aérien · Duo{% endblock %}
+{% block content %}
+  <section class="stack">
+    <div class="row">
+      <h2 style="margin:0">Duel aérien</h2>
+      <span class="muted mono">← → tourner · ↑ pousser · espace tirer</span>
+    </div>
+    <div class="arena">
+      <canvas data-arena></canvas>
+      <div class="arena__hud"><span>{{ user.short_name }}</span><span>{{ partner.short_name }}</span></div>
+    </div>
+    <p class="muted">Le ciel boucle : sortir par la droite, c'est revenir par la gauche. Sept touches gagnent la manche.</p>
+  </section>
+
+  {% include "partials/chat.html" %}
+
+  <script type="module">
+    import { bootRoom } from "{% static 'js/room.js' %}";
+    import { mountSkyDuel } from "{% static 'js/games/skyduel.js' %}";
+    bootRoom({ stageEl: document.createElement('div'), chatEl: document.querySelector('[data-chat-root]'), you: {{ user.pk }} });
+    mountSkyDuel({ canvas: document.querySelector('[data-arena]'), matchId: {{ match.id }}, you: {{ user.pk }} });
+  </script>
+{% endblock %}

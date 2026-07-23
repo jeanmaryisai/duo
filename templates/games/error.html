@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+  <section class="card card--shared stack">
+    <h2>Impossible</h2>
+    <p>{{ message }}</p>
+    <a class="btn btn-ghost" href="{% url 'games:room' %}">Retour au salon</a>
+  </section>
+{% endblock %}

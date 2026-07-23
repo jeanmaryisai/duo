@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+  <section class="stack" style="padding:3rem 0">
+    <p class="eyebrow">Deux joueurs, une ligne ouverte</p>
+    <h1>Les jeux marchent mieux<br>quand vous êtes au téléphone.</h1>
+    <p style="max-width:52ch;font-size:1.15rem;color:var(--muted)">
+      Duo ne joue pas à votre place. Il garde le nombre que vous avez caché, il note les
+      essais que vous vous dictez, et il révèle la réponse quand vous décidez que c'est
+      le moment. Le reste — les indices, les hésitations, les mensonges — c'est entre vous.
+    </p>
+    <div class="row">
+      <a class="btn btn-one" href="{% url 'account_login' %}">Entrer</a>
+      <a class="btn btn-ghost" href="{% url 'account_signup' %}">Créer un compte</a>
+    </div>
+  </section>
+{% endblock %}
