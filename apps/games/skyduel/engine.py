@@ -6,7 +6,7 @@ result, which is what the leaderboard consumes.
 """
 from __future__ import annotations
 
-from apps.games.core.engine import ActionError, BaseEngine, Event, Outcome, action
+from apps.games.core.engine import BaseEngine, Event, Outcome, action
 from apps.games.core.registry import GameMode, GameSpec
 
 MODES = (
@@ -45,14 +45,16 @@ class SkyDuelEngine(BaseEngine):
             events.append(Event("sky.launch", {}))
         return Outcome(events=events)
 
-    @action("result")
-    def result(self, match, actor, payload) -> Outcome:
-        """Posted once by the arena, not by a browser."""
-        if not payload.get("_trusted"):
-            raise ActionError("Résultat refusé.")
-        match.state["score"] = payload["score"]
-        match.state["winner"] = payload.get("winner")
-        return Outcome(events=[Event("sky.result", {"score": payload["score"]})], finished=True)
+    def apply_result(self, match, score: dict, winner: int | None) -> Outcome:
+        """Posted once by the arena's own server-side settle path
+        (`apps.games.skyduel.consumers.ArenaConsumer._settle`) via
+        `apps.games.core.services.apply_system_result`. Deliberately not an
+        `@action` — it must never be reachable through `dispatch`, or a
+        browser could forge its own win the way the old `_trusted`-flag
+        action allowed."""
+        match.state["score"] = score
+        match.state["winner"] = winner
+        return Outcome(events=[Event("sky.result", {"score": score})], finished=True)
 
     def public_state(self, match, viewer) -> dict:
         return {

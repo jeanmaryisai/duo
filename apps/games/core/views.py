@@ -1,4 +1,5 @@
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
@@ -50,7 +51,20 @@ def _config_from(data) -> dict:
                 config[key] = int(data[key])
             except ValueError:
                 continue
+    _validate_config(config)
     return config
+
+
+def _validate_config(config: dict) -> None:
+    """Basic sanity bounds so a setup form cannot create a match that can
+    never be unlocked (an empty [min, max] range, a zero-length code, or a
+    zero/negative attempt cap)."""
+    if "min" in config and "max" in config and config["min"] >= config["max"]:
+        raise ActionError("Le minimum doit être plus petit que le maximum.")
+    if "length" in config and config["length"] <= 0:
+        raise ActionError("La longueur doit être positive.")
+    if "max_attempts" in config and config["max_attempts"] <= 0:
+        raise ActionError("Le nombre d'essais doit être positif.")
 
 
 @login_required
@@ -76,5 +90,11 @@ def act(request, match_id):
         apply_action(match_id, request.user, body.get("action", ""), body.get("payload", {}))
     except ActionError as exc:
         return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    except PermissionDenied as exc:
+        return JsonResponse({"ok": False, "error": str(exc) or "Accès refusé."}, status=403)
+    except Match.DoesNotExist:
+        return JsonResponse({"ok": False, "error": "Partie introuvable."}, status=404)
+    except Exception:  # noqa: BLE001 - mirrors handlers/match.py's broad catch; logged by Django
+        return JsonResponse({"ok": False, "error": "Action refusée."}, status=400)
     match = Match.objects.get(pk=match_id)
     return JsonResponse({"ok": True, "match": state_for(match, request.user)})

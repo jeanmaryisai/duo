@@ -2,7 +2,9 @@
 
 Views and websocket consumers both call `apply_action`. It locks the match,
 hands the action to the engine, persists the ledger, and pushes the resulting
-state to both partners. Nothing else in the codebase writes to Match.state.
+state to both partners. Nothing else in the codebase writes to Match.state —
+the only other writer is `apply_system_result`, used solely by a realtime
+game's own server-side settle path for a result no client action can reach.
 """
 from __future__ import annotations
 
@@ -57,6 +59,40 @@ def apply_action(match_id: int, user, name: str, payload: dict) -> Outcome:
     match.save(update_fields=["state", "status"])
 
     _record(match, user, outcome.events)
+
+    if outcome.finished:
+        _settle(match, engine)
+
+    transaction.on_commit(lambda: broadcast_state(match.pk))
+    return outcome
+
+
+@transaction.atomic
+def apply_system_result(match_id: int, score: dict, winner: int | None) -> Outcome:
+    """The one path a server-authoritative realtime result takes.
+
+    Mirrors `apply_action` (same row lock, same `is_open` check, same event
+    ledger and settle/broadcast tail) but calls `engine.apply_result`
+    directly instead of `engine.dispatch`. There is deliberately no
+    `user`/`action name` here for a client to spoof: this is only ever called
+    from a game's own server-side settle path (e.g.
+    `apps.games.skyduel.consumers.ArenaConsumer._settle`), never from a view
+    or websocket handler, and `apply_result` is never registered in any
+    engine's dispatch table. `MatchEvent.actor` is nullable, so the ledger
+    row for a system result simply has no actor.
+    """
+    match = Match.objects.select_for_update().select_related("couple").get(pk=match_id)
+    if not match.is_open:
+        raise ActionError("Cette partie est terminée.")
+
+    engine = match.engine
+    outcome = engine.apply_result(match, score, winner)
+
+    if match.status == MatchStatus.SETUP and match.state.get("started"):
+        match.status = MatchStatus.LIVE
+    match.save(update_fields=["state", "status"])
+
+    _record(match, None, outcome.events)
 
     if outcome.finished:
         _settle(match, engine)

@@ -14,7 +14,7 @@ from channels.generic.websocket import AsyncWebsocketConsumer
 from apps.couples.services import get_active_couple
 from apps.games.core.engine import ActionError
 from apps.games.core.models import Match
-from apps.games.core.services import apply_action
+from apps.games.core.services import apply_system_result
 
 from .arena_manager import manager
 
@@ -62,16 +62,19 @@ class ArenaConsumer(AsyncWebsocketConsumer):
             await self._settle(snapshot)
 
     async def _settle(self, snapshot):
-        # Both consumers see the final tick; apply_action is idempotent enough
-        # because the match closes on the first call and rejects the second.
+        # Both consumers see the final tick; apply_system_result is idempotent
+        # enough because the match closes on the first call and rejects the
+        # second (`match.is_open` is False by then). This is the arena's own
+        # server-side settle path — the only place a skyduel result can be
+        # posted from (see CLAUDE.md invariant #3).
         score = {str(p["id"]): {"kills": p["k"], "deaths": p["d"]} for p in snapshot["planes"]}
         try:
-            await database_sync_to_async(apply_action)(
-                self.match_id, self.user, "result",
-                {"_trusted": True, "score": score, "winner": snapshot.get("winner")},
+            await database_sync_to_async(apply_system_result)(
+                self.match_id, score, snapshot.get("winner"),
             )
         except (ActionError, Match.DoesNotExist):
             pass
+        manager.drop(self.match_id)
 
     @database_sync_to_async
     def _authorize(self):

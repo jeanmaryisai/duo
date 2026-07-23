@@ -233,11 +233,18 @@ class Arena:
         return best[0], best[1], angle
 
     def _check_end(self) -> None:
-        for plane in self.planes.values():
-            if plane.kills >= ROUND_KILLS:
-                self.finished = True
-                self.winner = plane.pid
-                self.events.append({"t": "end", "pid": plane.pid})
+        finishers = [plane for plane in self.planes.values() if plane.kills >= ROUND_KILLS]
+        if not finishers:
+            return
+        self.finished = True
+        if len(finishers) == 1:
+            self.winner = finishers[0].pid
+            self.events.append({"t": "end", "pid": self.winner})
+        else:
+            # Two planes crossed the threshold on the same tick — a draw,
+            # not whichever plane the dict iteration happened to reach last.
+            self.winner = None
+            self.events.append({"t": "end", "pid": None, "tie": True})
 
     # --- transport --------------------------------------------------------
     def snapshot(self) -> dict:

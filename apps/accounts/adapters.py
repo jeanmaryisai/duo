@@ -1,13 +1,15 @@
 """allauth adapters.
 
-Two jobs: seed a display name from whatever Google hands us, and keep a
-pending invite code in the session so someone who follows a partner's invite
-link and then signs in with Google still lands paired instead of alone.
+Two jobs, both about seeding `display_name` on signup: the account adapter
+falls back to the local part of the email for email/password signup, and the
+social adapter seeds it from the name (or email) Google's profile data hands
+us. Pairing is unrelated to login and fully manual — a six-character invite
+code typed into `templates/couples/pairing.html` (see
+`apps.couples.services.join_couple`) — there is no invite-link/session flow
+tying it to Google sign-in.
 """
 from allauth.account.adapter import DefaultAccountAdapter
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
-
-INVITE_SESSION_KEY = "pending_invite_code"
 
 
 class DuoAccountAdapter(DefaultAccountAdapter):

@@ -129,7 +129,7 @@ class NumberDuelEngine(BaseEngine):
         """A wrong keystroke during a phone call should not cost the round."""
         owner_id = self.opponent_id(match, actor)
         lane = self._lane(match, owner_id)
-        if not lane["attempts"] or lane["solved_in"]:
+        if not lane["attempts"] or self._lane_closed(lane):
             raise ActionError("Rien à effacer.")
         if lane["attempts"][-1]["by"] != actor.pk:
             raise ActionError("Tu ne peux effacer que ton propre essai.")
