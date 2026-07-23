@@ -278,9 +278,6 @@ input.numeric { font-family: var(--mono); font-size: 1.4rem; letter-spacing: 0.0
   font-family: var(--mono); font-size: 0.8rem; letter-spacing: 0.1em; pointer-events: none;
 }
 
-.flash { animation: flash 420ms ease-out; }
-@keyframes flash { from { background-color: rgba(255, 200, 87, 0.22); } to { background-color: transparent; } }
-
 .toast {
   position: fixed; bottom: 1.25rem; left: 50%; transform: translateX(-50%);
   background: var(--surface-hi); border: 1px solid var(--warn); color: var(--paper);

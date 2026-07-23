@@ -4,6 +4,7 @@
    eases toward it and the ears/tail lag behind by a frame's worth of velocity.
    Nothing here loops on a timer for its own sake — every animation is the
    consequence of an input, a gesture or a message. */
+import { prefersReducedMotion } from './bus.js';
 
 const SKINS = {
   cat:  { body: '#ffb0d8', ear: 'triangle', tail: 'curl' },
@@ -92,9 +93,15 @@ export class Mascot {
     this.hop += this.hopV * dt;
     const bob = Math.sin(performance.now() / 120) * 2.5 * speed + this.hop * 6;
 
-    this.blinkIn -= dt;
-    if (this.blinkIn <= 0) { this.blinking = 0.11; this.blinkIn = 2.5 + Math.random() * 4; }
-    if (this.blinking > 0) this.blinking -= dt;
+    // The blink is a deliberate "feels alive" touch, gated off for anyone who
+    // asked their OS for reduced motion — eyes just stay open.
+    if (prefersReducedMotion()) {
+      this.blinking = 0;
+    } else {
+      this.blinkIn -= dt;
+      if (this.blinkIn <= 0) { this.blinking = 0.11; this.blinkIn = 2.5 + Math.random() * 4; }
+      if (this.blinking > 0) this.blinking -= dt;
+    }
     const lidOpen = this.blinking > 0 ? 0.12 : 1;
     this.parts.eyes.forEach((eye) => { eye.setAttribute('ry', (3 * lidOpen).toFixed(2)); });
 

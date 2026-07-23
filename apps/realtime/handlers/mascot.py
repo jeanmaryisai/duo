@@ -38,7 +38,11 @@ async def gesture(consumer, payload):
     name = payload.get("name")
     if name not in GESTURES:
         return
-    await consumer.broadcast("mascot.gesture", {"user": consumer.user.pk, "name": name})
+    await consumer.broadcast(
+        "mascot.gesture",
+        {"user": consumer.user.pk, "name": name},
+        include_self=False,
+    )
 
 
 @register("mascot.invite")

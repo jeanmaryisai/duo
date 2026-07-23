@@ -1,4 +1,6 @@
 /* Chat view. Owns the DOM under .chat and nothing else. */
+import { prefersReducedMotion } from './bus.js';
+
 const EMOTES = ['❤️', '😂', '🥺', '🔥', '👏', '😭', '😘', '🤨', '🎉', '💀'];
 
 export function mountChat({ root, socket, bus, you, names }) {
@@ -89,6 +91,9 @@ export function mountFloaters(bus) {
   document.body.appendChild(field);
 
   bus.on('room.floater', ({ emoji, mine }) => {
+    // Purely decorative flourish — the emote itself already landed as a chat
+    // bubble, so reduced motion just skips the flight across the screen.
+    if (prefersReducedMotion()) return;
     const node = document.createElement('div');
     node.className = 'floater';
     node.textContent = emoji;
