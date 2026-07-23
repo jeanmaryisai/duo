@@ -5,7 +5,25 @@ services:
       POSTGRES_USER: duo
       POSTGRES_PASSWORD: duo
       POSTGRES_DB: duo
+    volumes:
+      - pgdata:/var/lib/postgresql/data
     ports: ["5432:5432"]
   redis:
     image: redis:7-alpine
     ports: ["6379:6379"]
+  web:
+    build: .
+    env_file: .env
+    environment:
+      # Compose service DNS names, overriding whatever .env has for local
+      # (non-docker) dev use — this is what actually makes `web` reach the
+      # other two containers instead of trying `localhost`.
+      DATABASE_URL: postgres://duo:duo@db:5432/duo
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - db
+      - redis
+    ports: ["8000:8000"]
+
+volumes:
+  pgdata:
