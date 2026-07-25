@@ -41,7 +41,26 @@ def create_match(couple, user, game_slug: str, mode: str | None = None, config: 
     match.state = engine.initial_state(match)
     match.save()
     _record(match, user, [_event("match.created", {"game": spec.slug, "mode": mode})])
+    # Tell the partner, live, that a new game exists — otherwise the only way
+    # they learn about it is a manual refresh, which is the root of both the
+    # "actions don't sync" and "can't see multiple games" reports. Fired on
+    # commit so a channel-layer hiccup can never roll back the created match.
+    transaction.on_commit(lambda: broadcast_match_open(match.pk))
     return match
+
+
+def mark_live(match_id: int) -> bool:
+    """Move a match from SETUP to LIVE. Used by a realtime game whose own
+    socket — not a turn-based `match.action` — is what starts play (the
+    skyduel arena calls this when both planes are connected). Status only:
+    it never touches `Match.state`, so it does not become a second writer
+    against invariant #1. The filtered `UPDATE` makes it atomic and
+    idempotent — a no-op once the match has left SETUP."""
+    updated = (
+        Match.objects.filter(pk=match_id, status=MatchStatus.SETUP)
+        .update(status=MatchStatus.LIVE)
+    )
+    return bool(updated)
 
 
 @transaction.atomic
@@ -187,3 +206,32 @@ def broadcast_state(match_id: int) -> None:
             # A broken channel layer must never roll back a completed move;
             # the client re-syncs on its next reconnect.
             log.warning("Could not push match %s to user %s", match_id, member.pk)
+
+
+def broadcast_match_open(match_id: int) -> None:
+    """Announce a freshly created match on the shared couple group.
+
+    Unlike `broadcast_state`, this carries no redacted per-viewer state — just
+    a summary both partners may see — so one message to `couple.{pk}` is
+    correct and cheap. The room clients turn it into a live "new game" card
+    without waiting for a refresh. Exceptions are swallowed for the same
+    reason `broadcast_state` swallows them: the match is already committed and
+    must not be undone because its announcement could not be delivered."""
+    match = Match.objects.select_related("couple", "created_by").get(pk=match_id)
+    layer = get_channel_layer()
+    if layer is None:  # tests / management commands
+        return
+    payload = {
+        "id": match.pk,
+        "game": match.game,
+        "mode": match.mode,
+        "created_by": match.created_by_id,
+        "url": f"/room/m/{match.pk}/",
+    }
+    try:
+        async_to_sync(layer.group_send)(
+            match.couple.group_name,
+            {"type": "room.event", "kind": "match.open", "payload": payload, "sender": None},
+        )
+    except Exception:  # noqa: BLE001
+        log.warning("Could not announce match %s to couple %s", match_id, match.couple_id)

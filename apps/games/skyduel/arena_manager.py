@@ -31,7 +31,12 @@ class ArenaSession:
         last = time.perf_counter()
         tick_index = 0
         try:
-            while not self.arena.finished and self.subscribers:
+            # The dogfight only runs while both pilots are watching. If one
+            # drops the loop exits (a pause, not a crash); the arena state
+            # survives on the session and resumes when they reconnect and the
+            # count is back to two. This is what stops a lone survivor from
+            # shooting at a ghost.
+            while not self.arena.finished and len(self.subscribers) >= 2:
                 await asyncio.sleep(TICK)
                 now = time.perf_counter()
                 dt = min(now - last, 0.1)  # never simulate a huge catch-up jump
@@ -51,6 +56,18 @@ class ArenaSession:
             try:
                 await consumer.send_snapshot(snapshot)
             except Exception:  # noqa: BLE001 - a closed socket must not stop the sim
+                dead.append(consumer)
+        for consumer in dead:
+            self.subscribers.discard(consumer)
+
+    async def notify(self, event_type: str, payload: dict | None = None) -> None:
+        """Push a control event (waiting/paused/…), not a snapshot, to every
+        subscriber. Used to tell a lone pilot the sky is on hold."""
+        dead = []
+        for consumer in list(self.subscribers):
+            try:
+                await consumer.send_control(event_type, payload or {})
+            except Exception:  # noqa: BLE001
                 dead.append(consumer)
         for consumer in dead:
             self.subscribers.discard(consumer)

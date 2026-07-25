@@ -71,10 +71,18 @@ def _validate_config(config: dict) -> None:
 def match_detail(request, match_id):
     match = get_object_or_404(Match.objects.select_related("couple"), pk=match_id)
     require_membership(request.user, match.couple)
+    # Every game page gets the partner: skyduel's template names the other
+    # pilot, and it is convenient context for the rest. It is None while the
+    # duo is still incomplete, which the template must tolerate.
     return render(
         request,
         match.spec.template,
-        {"match": match, "spec": match.spec, "bootstrap": state_for(match, request.user)},
+        {
+            "match": match,
+            "spec": match.spec,
+            "partner": match.couple.partner_of(request.user),
+            "bootstrap": state_for(match, request.user),
+        },
     )
 
 

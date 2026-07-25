@@ -100,6 +100,13 @@ class RoomConsumer(AsyncWebsocketConsumer):
         return {
             "you": self.user.pk,
             "couple": self.couple.pk,
+            # A member whose partner hasn't joined yet still connects here (they
+            # are the couple's sole member). These two fields let the UI show a
+            # "share your code / waiting for your partner" state and keep
+            # game-start disabled until the duo is complete — matching the
+            # friendly error create_match raises server-side.
+            "complete": self.couple.is_complete(),
+            "invite_code": self.couple.invite_code,
             "members": [
                 {"id": u.pk, "name": u.short_name, "mascot": u.mascot_skin, "ink": u.ink}
                 for u in self.couple.members()

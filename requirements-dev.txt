@@ -1,1 +1,6 @@
 pytest==8.3.5
+# Django test DB + settings wiring for pytest.
+pytest-django==4.9.0
+# Runs the `async def` websocket/arena integration tests (channels
+# WebsocketCommunicator). asyncio_mode=auto in pytest.ini picks them up.
+pytest-asyncio==0.24.0
