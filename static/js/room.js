@@ -123,6 +123,19 @@ export function bootRoom({ stageEl, chatEl, you }) {
     });
   });
 
+  // Your duo quit: the match is gone, so nobody should be left on a page that
+  // no longer has anything behind it.
+  bus.on('match.closed', ({ id, by }) => {
+    document.querySelector(`[data-match-id="${id}"]`)?.remove();
+    if (by === you) return;
+    const here = window.location.pathname.includes(`/m/${id}/`);
+    bus.emit('room.toast', {
+      message: `${names[by] || 'Ton duo'} a quitté la partie.`,
+      href: here ? '/room/' : undefined,
+    });
+    if (here) setTimeout(() => { window.location.href = '/room/'; }, 2500);
+  });
+
   bus.on('room.incoming', (message) => line?.pulse(message.author !== you));
   bus.on('match.state', (state) => bus.emit(`match.state.${state.game}`, state));
 

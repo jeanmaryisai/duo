@@ -28,6 +28,15 @@ def create_match(couple, user, game_slug: str, mode: str | None = None, config: 
     require_membership(user, couple)
     if not couple.is_complete():
         raise ActionError("Il faut être deux. Envoie ton code d'invitation.")
+    # One game at a time. Two half-played matches sitting in a room are two
+    # things nobody comes back to; a duo who wants a different game abandons
+    # the one they are in, which is a decision rather than a pile.
+    open_match = Match.objects.for_couple(couple).live().first()
+    if open_match is not None:
+        raise ActionError(
+            f"Vous avez déjà une partie en cours ({open_match.spec.name}). "
+            "Terminez-la ou quittez-la avant d'en lancer une autre."
+        )
 
     spec = registry.get(game_slug)
     mode = mode or spec.default_mode
@@ -118,6 +127,38 @@ def apply_system_result(match_id: int, score: dict, winner: int | None) -> Outco
 
     transaction.on_commit(lambda: broadcast_state(match.pk))
     return outcome
+
+
+@transaction.atomic
+def abandon_match(match_id: int, user) -> None:
+    """Leave a game. It ends for both of you, and it is erased.
+
+    Quitting is a forfeit, not a pause: a match nobody is in is a match nobody
+    will finish, and leaving one behind is what would make "one game at a time"
+    feel like a lock rather than a rule. The row is deleted outright — its
+    events and scores go with it by cascade — so the room comes back clean.
+    """
+    match = Match.objects.select_for_update().select_related("couple").get(pk=match_id)
+    require_membership(user, match.couple)
+    couple_id = match.couple_id
+    group = match.couple.group_name
+    match.delete()
+    transaction.on_commit(lambda: _announce_closed(group, match_id, user.pk, couple_id))
+
+
+def _announce_closed(group: str, match_id: int, by: int, couple_id: int) -> None:
+    """Tell both partners the game is gone, so neither is left on a dead page."""
+    layer = get_channel_layer()
+    if layer is None:  # tests / management commands
+        return
+    try:
+        async_to_sync(layer.group_send)(
+            group,
+            {"type": "room.event", "kind": "match.closed",
+             "payload": {"id": match_id, "by": by}, "sender": None},
+        )
+    except Exception:  # noqa: BLE001
+        log.warning("Could not announce the end of match %s to couple %s", match_id, couple_id)
 
 
 def _event(kind, payload=None, audience=None):

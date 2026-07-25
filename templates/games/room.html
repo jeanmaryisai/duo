@@ -40,13 +40,25 @@
             <select name="mode" aria-label="Mode de jeu">
               {% for mode in spec.modes %}<option value="{{ mode.slug }}">{{ mode.label }} — {{ mode.description }}</option>{% endfor %}
             </select>
+            {% comment %}
+            A game's own declared options — the setup form accepts nothing else,
+            so this list is also the whitelist (see core/views.py::_config_from).
+            {% endcomment %}
+            {% for option in spec.options %}
+              <label class="knob">
+                <span>{{ option.label }}{% if option.help %} <em>{{ option.help }}</em>{% endif %}</span>
+                <input type="number" name="{{ option.key }}" value="{{ option.default }}"
+                       min="{{ option.minimum }}" max="{{ option.maximum }}" inputmode="numeric">
+              </label>
+            {% endfor %}
             <button data-start-game {% if not couple.is_complete %}disabled{% endif %}>Lancer</button>
           </form>
         </article>
       {% endfor %}
     </div>
     <p class="dim" style="font-size:.88rem">
-      Vous pouvez avoir plusieurs parties ouvertes en même temps — elles s'ajoutent à « En cours ».
+      Une partie à la fois. Pour en lancer une autre, terminez celle en cours ou quittez-la —
+      quitter, c'est abandonner, et la partie disparaît.
     </p>
   </section>
 

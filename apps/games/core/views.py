@@ -9,7 +9,7 @@ from apps.couples.services import get_active_couple
 from .engine import ActionError
 from .models import Match
 from .registry import registry
-from .services import apply_action, create_match, state_for
+from .services import abandon_match, apply_action, create_match, state_for
 
 
 def room(request):
@@ -31,37 +31,33 @@ def room(request):
 def start(request, slug):
     couple = get_active_couple(request.user)
     try:
+        spec = registry.get(slug)
         match = create_match(couple, request.user, slug, request.POST.get("mode") or None,
-                             _config_from(request.POST))
+                             _config_from(spec, request.POST))
     except (ActionError, KeyError) as exc:
         return render(request, "games/error.html", {"message": str(exc)}, status=400)
     return redirect("games:match", match_id=match.pk)
 
 
-def _config_from(data) -> dict:
-    """Whitelisted numeric knobs a setup form may override."""
-    allowed = {"min", "max", "length", "max_attempts"}
-    config = {}
-    for key in allowed:
-        if key in data and str(data[key]).strip():
-            try:
-                config[key] = int(data[key])
-            except ValueError:
-                continue
-    _validate_config(config)
+def _config_from(spec, data) -> dict:
+    """The knobs this particular game declared, read off the setup form.
+
+    A game's own `options` are the whitelist: a key no game asked for cannot be
+    written into `Match.config` at all, and a value outside a declared range is
+    clamped rather than trusted. That keeps a hand-made POST from creating a
+    match that can never be finished (a zero-length code, a 400×400 grid).
+    """
+    config: dict = {}
+    for option in spec.options:
+        raw = data.get(option.key)
+        if raw is None or not str(raw).strip():
+            continue
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            continue
+        config[option.key] = max(option.minimum, min(option.maximum, value))
     return config
-
-
-def _validate_config(config: dict) -> None:
-    """Basic sanity bounds so a setup form cannot create a match that can
-    never be unlocked (an empty [min, max] range, a zero-length code, or a
-    zero/negative attempt cap)."""
-    if "min" in config and "max" in config and config["min"] >= config["max"]:
-        raise ActionError("Le minimum doit être plus petit que le maximum.")
-    if "length" in config and config["length"] <= 0:
-        raise ActionError("La longueur doit être positive.")
-    if "max_attempts" in config and config["max_attempts"] <= 0:
-        raise ActionError("Le nombre d'essais doit être positif.")
 
 
 def match_detail(request, match_id):
@@ -80,6 +76,16 @@ def match_detail(request, match_id):
             "bootstrap": state_for(match, request.user),
         },
     )
+
+
+@require_POST
+def leave(request, match_id):
+    """Quit a game. It ends for both partners and is erased."""
+    try:
+        abandon_match(match_id, request.user)
+    except Match.DoesNotExist:
+        pass  # already gone; the room is where they wanted to end up anyway
+    return redirect("games:room")
 
 
 @require_POST

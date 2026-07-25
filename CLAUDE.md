@@ -16,11 +16,15 @@ lets a player record what their partner said out loud. The "audit" at reveal
 time replays recorded hints against the real secret and flags mismatches —
 that's the only place the app itself judges correctness.
 
+In Code secret this goes one step further: **the owner of a secret is the one
+who marks a guess against it.** They are the only person who can see it, so a
+turn is two moves — propose, then judge — tracked by `state["phase"]`.
+
 The one sanctioned exception is **machine assist** in Nombre juste and Code
 secret: the engine grades instead of the players, but only once **both**
 partners have switched it on. One person must never be able to change the game
-for the other. When assist is on, the audit disappears — there is nothing left
-to audit.
+for the other. When assist is on, the audit disappears — and so does the
+judging step — because there is nothing left to audit.
 
 ## Hard invariants (do not casually change these)
 
@@ -46,22 +50,34 @@ to audit.
 4. **A simulation never sends what a client must not know.** `skyduel`'s
    mystery boxes are the live example: the box's contents are decided at spawn
    but the snapshot sends `k: null`, because that snapshot goes to *both*
-   browsers.
-5. **All custom JS animation must gate on `prefers-reduced-motion`.** The line
+   browsers. `mirror`'s timed look is the same idea on the turn-based side —
+   when the window closes the cells stop being *sent*, not merely hidden.
+5. **A replay is driven by the clock, never by a frame counter.** Browsers
+   pause `requestAnimationFrame` in a hidden tab. A counted replay
+   (`freethrow`, `discs`) froze mid-flight forever there, leaving the shot
+   un-settled and the player unable to take another. Index into the frames
+   with elapsed time so returning to the tab skips to the end.
+6. **A game's `options` are the setup whitelist.** `core/views.py::_config_from`
+   writes only keys the game declared, clamped to the declared range — a
+   hand-made POST cannot invent a config that makes a match unfinishable.
+7. **One open match per couple.** `create_match` refuses a second; leaving is a
+   forfeit that deletes the row (`abandon_match`) and announces `match.closed`
+   so nobody is left on a dead page.
+8. **All custom JS animation must gate on `prefers-reduced-motion`.** The line
    (`static/js/line.js`) and mascots (`static/js/mascot.js`) drive motion by
    direct style mutation inside a `requestAnimationFrame` loop, which a CSS
    `@media (prefers-reduced-motion)` block cannot touch — the JS has to check
    it itself (shared helper in `static/js/bus.js`).
-6. **"The line" is the primary ambient-motion device.** Everything else should
+9. **"The line" is the primary ambient-motion device.** Everything else should
    move because a player did something. The mascot's idle blink is a
    deliberate, reduced-motion-gated exception.
-7. **Nothing reaches another couple's data.** `get_active_couple(user)` /
+10. **Nothing reaches another couple's data.** `get_active_couple(user)` /
    `require_membership` derive the couple from the session player server-side,
    never from client-supplied IDs.
-8. **Two inks mean "whose", never "how good".** Raspberry and leaf identify the
-   two players everywhere in the app. Game feedback uses butter/apricot instead
-   (see the `.case` strip in `duo.css`) so the colour system keeps carrying one
-   meaning.
+11. **Two inks mean "whose", never "how good".** Raspberry and leaf identify
+    the two players everywhere in the app. Game feedback uses shades of its own
+    — the `.case` strip's green is deliberately *not* `--ink-two` — so the
+    colour system keeps carrying one meaning.
 
 ## Layout
 
@@ -116,7 +132,9 @@ snapshots, the pause when a partner drops, the settle — is inherited.
 2. Rules in a Django-free module (`sim.py` / `shot.py` / `board.py` / `bomb.py`)
    so they can be tested as plain Python, and an engine subclassing
    `BaseEngine` with `@action("…")` methods.
-3. Modes are **data** (`modes.py`), never branches in the engine.
+3. Modes are **data** (`modes.py`), never branches in the engine. A knob the
+   players should be able to turn themselves is a `GameOption`, not four more
+   modes — see `pinbreak`'s word length and `mirror`'s whole canvas.
 4. A template and a JS module that renders `match.state` and sends intent.
 5. Add the app to `LOCAL_APPS` in `config/settings/base.py`; add a route to
    `config/routing.py` only if it is realtime.

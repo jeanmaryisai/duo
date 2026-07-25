@@ -24,7 +24,8 @@ const GRID_MAJOR = 'rgba(242,237,224,.26)';
 const PAPER = '#0f1813';
 
 export class PixelPad {
-  constructor({ canvas, size, colors = 6, readOnly = false, onChange = null, labels = true }) {
+  constructor({ canvas, size, colors = 6, readOnly = false, onChange = null,
+                labels = true, limit = Infinity }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.size = size;
@@ -32,6 +33,10 @@ export class PixelPad {
     this.readOnly = readOnly;
     this.onChange = onChange;
     this.labels = labels;
+    //: How many cells may be filled at once. Enforced here as well as on the
+    //  server, so running out of paint feels like the brush stopping rather
+    //  than like an error message after the fact.
+    this.limit = limit;
     this.cells = new Array(size * size).fill(0);
     this.color = 1;
     this.wrong = null;      // indices to circle after a reveal
@@ -77,6 +82,8 @@ export class PixelPad {
       const index = this._cellAt(event.clientX, event.clientY);
       if (index < 0) return;
       if (this.cells[index] === this.color) return;
+      // Painting a fresh cell costs paint; erasing and recolouring do not.
+      if (this.color && !this.cells[index] && this.spent() >= this.limit) return;
       this.cells[index] = this.color;
       this.draw();
       this.onChange?.(this.cells);
@@ -106,6 +113,11 @@ export class PixelPad {
 
   getCells() {
     return this.cells.slice();
+  }
+
+  /** How much paint is on the board. */
+  spent() {
+    return this.cells.reduce((n, value) => n + (value ? 1 : 0), 0);
   }
 
   setColor(index) {

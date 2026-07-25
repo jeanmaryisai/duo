@@ -2,24 +2,20 @@
 {% load static %}
 {% block title %}Miroir · Duo{% endblock %}
 {% block content %}
-  {% include "partials/line_stage.html" %}
-
-  <section class="stack" data-mi-root>
+  <section class="stack" style="--step:.6rem" data-mi-root>
     <div class="row">
       <h2 style="margin:0">Miroir</h2>
       <span class="turn" data-mi="turn">…</span>
-      <span class="muted mono">{{ match.config.size }}×{{ match.config.size }} · {{ match.mode }}</span>
+      <span class="muted mono">{{ match.config.size }}×{{ match.config.size }} ·
+        {{ match.config.budget }} pixels · coup d'œil {{ match.config.peek }} s</span>
     </div>
-
-    <p class="muted" style="max-width:64ch">
-      Dessine ton motif, verrouille-le, puis décris-le à voix haute. Ton duo doit
-      le reproduire sans jamais le voir. Les rangées et les colonnes sont
-      numérotées, et une ligne plus claire marque toutes les quatre cases : servez-vous-en.
-    </p>
 
     <div class="grid grid--pads">
       <article class="card card--one stack" data-mi="mine-panel">
-        <h3 style="margin:0">Ton dessin</h3>
+        <div class="row">
+          <h3 style="margin:0">Ton dessin</h3>
+          <span class="pill mono" data-mi="budget-mine"></span>
+        </div>
         <canvas class="pad" data-mi="mine-canvas"></canvas>
         <div class="palette" data-mi="mine-palette"></div>
         <p class="muted" style="margin:0" data-mi="mine-note"></p>
@@ -30,11 +26,20 @@
       </article>
 
       <article class="card card--two stack" data-mi="copy-panel" hidden>
-        <h3 style="margin:0">Ta copie du sien</h3>
+        <div class="row">
+          <h3 style="margin:0">Ta copie du sien</h3>
+          <span class="pill mono" data-mi="budget-copy"></span>
+          <span class="fuse mono" data-mi="peek-clock" hidden></span>
+        </div>
         <canvas class="pad" data-mi="copy-canvas"></canvas>
         <div class="palette" data-mi="copy-palette"></div>
         <p class="muted" style="margin:0" data-mi="copy-note"></p>
         <div class="row">
+          {% comment %}
+          The look is a server-side window: press this and the drawing appears
+          underneath yours for a couple of seconds, then stops being sent at all.
+          {% endcomment %}
+          <button type="button" class="btn-blend" data-mi="peek">Regarder</button>
           <button type="button" class="btn-two" data-mi="submit">Rendre ma copie</button>
           <button type="button" class="btn-ghost" data-mi="clear-copy">Effacer</button>
         </div>
@@ -42,6 +47,21 @@
     </div>
 
     <div class="card card--shared" data-mi="scores" hidden></div>
+
+    <details class="card card--shared">
+      <summary>Comment on joue</summary>
+      <p class="muted" style="margin:.4rem 0 0">
+        Dessine ton motif avec ta réserve de peinture, puis verrouille-le. Ton duo
+        a droit à un <strong>coup d'œil de quelques secondes</strong> sur ton dessin,
+        et doit ensuite le reproduire de mémoire. Puis vous échangez les rôles.
+      </p>
+      <p class="muted" style="margin:.4rem 0 0">
+        Les rangées et les colonnes sont numérotées, et une ligne plus claire marque
+        toutes les quatre cases : servez-vous-en pour vous parler pendant que ça dessine.
+        Tout est réglable au lancement — résolution, couleurs, peinture, durée et
+        nombre de coups d'œil.
+      </p>
+    </details>
   </section>
 
   {% include "partials/chat.html" %}

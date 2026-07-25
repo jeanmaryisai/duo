@@ -12,8 +12,10 @@
     </div>
 
     <p class="muted" style="max-width:64ch">
-      Case dorée : bien placé. Case orangée : dedans, mais ailleurs. Case vide : absent.
-      C'est votre duo qui vous le dit case par case — vous ne faites que l'inscrire.
+      Tu proposes, <strong>ton duo corrige</strong> — il est le seul à voir son
+      code. Case <span class="case case--exact" style="width:1.4rem;height:1.4rem"></span> verte :
+      bien placée. Case <span class="case case--near" style="width:1.4rem;height:1.4rem"></span> jaune :
+      le bon symbole, mais ailleurs. Case vide : absent.
     </p>
 
     <form class="card card--one row" data-pb="lock">
@@ -23,28 +25,37 @@
       <button class="btn-one">Verrouiller</button>
     </form>
 
-    <form class="card card--two stack" data-pb="guess">
-      <div class="row">
-        <label for="pb-code">Ce que tu viens de proposer</label>
-        <input id="pb-code" class="numeric" name="code" data-pb="code" inputmode="numeric"
-               pattern="[0-9]*" maxlength="{{ match.config.length }}" required style="max-width:11rem">
-      </div>
-      {% comment %}
-      One button per case. Tapping cycles absent → dedans → bien placé, which is
-      the order you hear them in on the phone.
-      {% endcomment %}
-      <p class="muted" style="margin:0" data-pb="marks-hint">Tape sur chaque case pour marquer ce qu'on t'a répondu :</p>
-      <div class="case-row case-row--input" data-pb="marks"></div>
-      <div class="row">
-        <button class="btn-two">Inscrire</button>
-        <span class="muted" data-pb="assist-hint"></span>
-      </div>
+    {% comment %}
+    Three panels, exactly one of which is ever visible: propose, correct, or
+    wait. Which one is decided by `turn` + `phase` in the redacted state.
+    {% endcomment %}
+    <form class="card card--two row" data-pb="guess" hidden>
+      <label for="pb-code">Ta proposition</label>
+      <input id="pb-code" class="numeric" name="code" data-pb="code" inputmode="numeric"
+             pattern="[0-9]*" maxlength="{{ match.config.length }}" required style="max-width:11rem">
+      <button class="btn-two">Proposer</button>
     </form>
+
+    <div class="card card--one stack" data-pb="judge-panel" hidden>
+      <p class="muted" style="margin:0">
+        Ton duo propose <strong class="secret-word" data-pb="judge-code" style="font-size:1.2rem"></strong>.
+        Tape sur chaque case : vide → jaune → verte.
+      </p>
+      <div class="case-row case-row--input" data-pb="judge-marks"></div>
+      <div class="row">
+        <button type="button" class="btn-one" data-pb="judge-send">Envoyer la correction</button>
+      </div>
+    </div>
+
+    <p class="muted" data-pb="waiting" hidden></p>
 
     <div class="row">
       <button type="button" class="btn-ghost" data-pb="assist" aria-pressed="false">
         Machine assistante
       </button>
+      <span class="muted" data-pb="assist-hint"></span>
+    </div>
+    <div class="row">
       <button type="button" class="btn-ghost" data-pb="undo">Effacer mon dernier essai</button>
       <button type="button" class="btn-ghost" data-pb="concede">J'abandonne cette manche</button>
       <button type="button" class="btn-ghost" data-pb="reveal">Révéler mon code</button>

@@ -22,6 +22,10 @@ Tant que vous n'êtes pas deux, le salon fonctionne — le fil marche, le code
 d'invitation est affiché, et les boutons « Lancer » restent désactivés parce
 que le serveur refuse de créer une partie pour un duo d'une personne.
 
+**Une partie à la fois.** Pour en lancer une autre, il faut finir celle en cours
+ou la quitter — et quitter, c'est abandonner : la partie se termine, disparaît,
+et ton duo est prévenu tout de suite.
+
 ## Ton personnage
 
 Une mascotte, dessinée pixel par pixel dans un canvas : **6 animaux** (chat,
@@ -63,10 +67,13 @@ nombre et dit lesquels ne collaient pas. Modes : guidé, aveugle (oui/non),
 mémoire (rien à l'écran), sprint (sept essais).
 
 ### Code secret — déduction, chiffres **ou** mots
-Le même principe, en positionnel. Un code de 4-5 chiffres, ou **un mot** de 4 à
-6 lettres — c'est le même moteur, une seule option change. Le retour se donne
-**case par case** : dorée = bien placée, orangée = dedans mais ailleurs, vide =
-absente. Tu tapes sur chaque case selon ce qu'on t'a dit.
+Le même principe, en positionnel. Tu proposes un code ; **c'est ton duo qui
+corrige**, puisqu'il est le seul à voir son propre code. Il tape sur chaque
+case : **verte** = bien placée, **jaune** = le bon symbole mais ailleurs, vide =
+absente. Un tour, c'est donc deux coups : tu proposes, il corrige.
+
+Chiffres ou mots, c'est le même moteur — et **tu choisis la longueur** que tu
+veux au lancement, de 3 à 8.
 
 ### Duel aérien — temps réel
 Deux avions dans un ciel qui boucle, **trois vies chacun**. Cinq cartes, avec
@@ -75,19 +82,22 @@ les balles s'y arrêtent. Deux sortes d'objets tombent : une **caisse** montre c
 qu'elle contient et est toujours bonne à prendre ; une **boîte mystère** est un
 pari, et c'est le seul endroit où se cachent les six malédictions.
 
+Deux ressources à gérer : **sept balles** puis il faut recharger, et une
+**réserve de poussée de 2 secondes** qui se vide si tu tiens les gaz et se
+remplit dès que tu lâches. Vide, tu voles encore, mais mollement.
+
 Commandes : **deux joysticks** sur téléphone (pouce gauche pour voler, pouce
 droit pour viser et tirer), clavier + souris sur portable. Bouton plein écran,
 et un rappel de tourner le téléphone — ça se joue à l'horizontale.
 
-### Miroir — expression
-Tu dessines sur une grille pixel, tu la verrouilles, puis tu la décris à voix
-haute. Ton duo doit la reproduire **sans jamais la voir**. Les rangées et les
-colonnes sont numérotées et une ligne plus claire marque toutes les quatre
-cases : c'est fait pour se parler. À la fin, les deux dessins se superposent et
-tes erreurs sont cerclées.
+### Miroir — mémoire
+Tu dessines sur une grille pixel avec une **réserve de peinture limitée**, puis
+tu verrouilles. Ton duo a droit à un **coup d'œil de quelques secondes** sur ton
+dessin — après ça il disparaît, et il doit le refaire de mémoire. À la fin, les
+deux dessins se superposent et ses erreurs sont cerclées.
 
-Pendant que ton duo dessine, tu vois **combien** de cases il a posées — jamais
-lesquelles.
+Tout est réglable au lancement : résolution, couleurs, peinture, durée et
+nombre de coups d'œil.
 
 ### Désamorçage — coopératif
 Une bombe, quatre minutes, et **vous gagnez ou perdez ensemble**. À chaque
@@ -97,10 +107,15 @@ les fils, le clavier, l'afficheur. Trois erreurs et ça explose. Tout est géné
 et toujours solvable (c'est vérifié sur des milliers de bombes).
 
 ### Lancer franc — précision
-Glisse depuis le ballon : la direction donne l'angle, la longueur donne la
-force. Le **serveur** fait voler le ballon et vous renvoie à tous les deux
-exactement la même trajectoire. Cinq ballons chacun. Modes : sans vent, avec des
-rafales annoncées avant chaque tir, ou un concours où le panier recule.
+Le panier est **à droite**, au bout du terrain. Glisse depuis le ballon : la
+direction donne l'angle, la longueur donne la force. Le **serveur** fait voler
+le ballon et vous renvoie à tous les deux exactement la même trajectoire — et le
+verdict n'arrive qu'**une fois le ballon retombé**, pas au lancer.
+
+Le vent n'est pas un chiffre invisible, c'est un **endroit** : des couloirs
+d'air traversent le terrain, avec des chevrons qui montrent le sens et la force.
+Le ballon n'est poussé que pendant qu'il en traverse un. Passe au-dessus, en
+dessous, ou sers-t'en.
 
 ### Disques — adresse
 Ton camp est en bas, celui de ton duo en haut, séparés par un mur avec **une

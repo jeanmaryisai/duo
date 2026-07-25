@@ -303,10 +303,11 @@ ul[id^="id_"] label, div[id^="id_"] label {
 .peg--near  { background: var(--ink-two); }
 
 /* --- case strip (Code secret) ------------------------------------------
-   One square per position, because the feedback is per position. Gold = bien
-   placé, apricot = dedans mais ailleurs, empty = absent. Deliberately NOT the
-   two player inks: those mean "whose" everywhere else in the app and must not
-   start meaning "how good" here. */
+   One square per position, because the feedback is per position. Green = bien
+   placé, yellow = dedans mais ailleurs, empty = absent — the convention
+   everybody already knows, and the one the players asked for out loud.
+   The green is a shade of its own, not `--ink-two`: those two colours mean
+   *whose* everywhere else in the app, and must not start meaning "how good". */
 .case-row { display: inline-flex; gap: 4px; vertical-align: middle; }
 .case-row--input { gap: 6px; flex-wrap: wrap; }
 .case {
@@ -325,8 +326,8 @@ ul[id^="id_"] label, div[id^="id_"] label {
   cursor: default;
 }
 .case-row--input .case { width: 2.7rem; height: 2.7rem; font-size: 1.15rem; cursor: pointer; }
-.case--exact { background: var(--blend); border-color: var(--blend); color: #2b2100; }
-.case--near  { background: var(--warn);  border-color: var(--warn);  color: #331700; }
+.case--exact { background: #3ea55c; border-color: #3ea55c; color: #04180b; }
+.case--near  { background: var(--blend); border-color: var(--blend); color: #2b2100; }
 .case--absent { color: var(--dim); }
 
 .secret-word {
@@ -482,6 +483,23 @@ input.worded {
 .manual li { margin-bottom: 0.35rem; }
 .manual--column { list-style: decimal; }
 .is-boom { border-color: var(--ink-one); }
+
+/* Quitting is a forfeit, so it sits quietly above the game rather than
+   competing with it. */
+.quit { display: flex; align-items: center; gap: 0.7rem; margin-bottom: 0.4rem; }
+.quit .dim { font-size: 0.78rem; }
+
+/* A per-game setup dial (word length, board size, paint budget…). */
+.knob { display: grid; gap: 0.2rem; margin: 0.5rem 0; }
+.knob > span {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.knob em { font-style: normal; text-transform: none; letter-spacing: 0; }
+.knob input { max-width: 7rem; padding: 0.4rem 0.55rem; }
 
 .palette { display: flex; flex-wrap: wrap; gap: 6px; }
 .swatch {
@@ -674,6 +692,27 @@ input.worded {
   background: var(--who);
   transition: width 120ms linear;
 }
+/* A thinner, quieter bar than health: running out of push is survivable. */
+.arena-hud__stamina {
+  display: block;
+  width: 100%;
+  height: 3px;
+  background: rgba(242, 237, 224, 0.1);
+}
+.arena-hud__stamina i {
+  display: block;
+  height: 100%;
+  background: rgba(242, 237, 224, 0.55);
+  transition: width 120ms linear;
+}
+.arena-hud__ammo {
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  color: var(--paper);
+  line-height: 1;
+}
+.arena-hud__ammo.is-reloading { color: var(--warn); font-size: 0.6rem; letter-spacing: 0.14em; }
+
 .arena-hud__fx { display: flex; gap: 3px; flex-wrap: wrap; }
 
 .fx-badge {

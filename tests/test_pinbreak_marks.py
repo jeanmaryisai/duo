@@ -85,30 +85,64 @@ def test_normalize_folds_accents_and_case():
 
 
 # --- the engine ------------------------------------------------------------
-def test_player_marks_each_case_and_counts_are_derived():
+def play(engine, match, guesser, judge, code, marks):
+    """One full turn: propose, then have the owner mark it."""
+    engine.dispatch(match, guesser, "attempt", {"code": code})
+    return engine.dispatch(match, judge, "judge", {"marks": marks})
+
+
+def test_the_owner_of_the_secret_is_the_one_who_marks():
+    """The whole point: only b can see b's code, so only b may judge a guess
+    at it."""
     engine, match, a, b = make_match()
-    engine.dispatch(match, a, "attempt", {
-        "code": "5087", "marks": ["exact", "absent", "near", "near"],
-    })
+    engine.dispatch(match, a, "attempt", {"code": "5087"})
+
+    assert match.state["phase"] == "judge"
+    assert match.state["turn"] == b.pk
+    with pytest.raises(ActionError):
+        engine.dispatch(match, a, "judge", {"marks": ["exact"] * 4})
+
+    engine.dispatch(match, b, "judge", {"marks": ["exact", "absent", "near", "near"]})
     row = match.state["lanes"]["2"]["attempts"][-1]
     assert row["marks"] == ["exact", "absent", "near", "near"]
     assert (row["exact"], row["misplaced"]) == (1, 2)
+
+
+def test_the_guess_waits_where_its_judge_can_see_it():
+    engine, match, a, b = make_match()
+    engine.dispatch(match, a, "attempt", {"code": "5087"})
+    pending = engine.public_state(match, b)["lanes"]["2"]["pending"]
+    assert pending == {"code": "5087", "by": a.pk}
+
+
+def test_after_judging_it_is_the_judges_turn_to_propose():
+    engine, match, a, b = make_match()
+    play(engine, match, a, b, "5087", ["exact", "absent", "near", "near"])
+    assert match.state["turn"] == b.pk
+    assert match.state["phase"] == "guess"
+
+
+def test_you_cannot_propose_while_a_guess_is_waiting_to_be_marked():
+    engine, match, a, b = make_match()
+    engine.dispatch(match, a, "attempt", {"code": "5087"})
+    with pytest.raises(ActionError):
+        engine.dispatch(match, b, "attempt", {"code": "1234"})
 
 
 def test_an_impossible_marking_is_refused():
     """Three cases right and a fourth "dedans" cannot happen on a 4-symbol
     secret: the only symbol left has nowhere else to be."""
     engine, match, a, b = make_match()
+    engine.dispatch(match, a, "attempt", {"code": "5679"})
     with pytest.raises(ActionError):
-        engine.dispatch(match, a, "attempt", {
-            "code": "5679", "marks": ["exact", "exact", "exact", "near"],
-        })
+        engine.dispatch(match, b, "judge", {"marks": ["exact", "exact", "exact", "near"]})
 
 
 def test_a_wrong_number_of_marks_is_refused():
     engine, match, a, b = make_match()
+    engine.dispatch(match, a, "attempt", {"code": "5678"})
     with pytest.raises(ActionError):
-        engine.dispatch(match, a, "attempt", {"code": "5678", "marks": ["exact"]})
+        engine.dispatch(match, b, "judge", {"marks": ["exact"]})
 
 
 def test_assist_says_exactly_which_cases_are_well_placed():
@@ -117,17 +151,16 @@ def test_assist_says_exactly_which_cases_are_well_placed():
     engine.dispatch(match, b, "assist", {"on": True})
 
     # b's secret is 5678. 5687 has 5 and 6 in place, 8 and 7 swapped.
-    engine.dispatch(match, a, "attempt", {"code": "5687", "marks": ["absent"] * 4})
+    engine.dispatch(match, a, "attempt", {"code": "5687"})
+    assert match.state["phase"] == "guess", "assist skips the marking step entirely"
     row = match.state["lanes"]["2"]["attempts"][-1]
-    assert row["marks"] == ["exact", "exact", "near", "near"], "the lie in the payload must be overruled"
+    assert row["marks"] == ["exact", "exact", "near", "near"]
 
 
 def test_audit_names_the_cases_that_were_mismarked():
     engine, match, a, b = make_match()
-    # True marking of 5678 vs 5111 is exact/absent/absent/absent. Record a lie.
-    engine.dispatch(match, a, "attempt", {
-        "code": "5111", "marks": ["absent", "near", "absent", "absent"],
-    })
+    # True marking of 5678 vs 5111 is exact/absent/absent/absent. b marks a lie.
+    play(engine, match, a, b, "5111", ["absent", "near", "absent", "absent"])
     engine.dispatch(match, a, "concede", {})   # closes a's lane (b's secret)
     engine.dispatch(match, b, "reveal", {})
     audit = engine.public_state(match, a)["lanes"]["2"]["audit"]
@@ -141,7 +174,7 @@ def test_words_are_the_same_game_with_another_alphabet():
                                      secrets=("chien", "école"))
     assert match.state["lanes"]["2"]["secret"] == "ECOLE"
 
-    engine.dispatch(match, a, "attempt", {"code": "Écran", "marks": ["absent"] * 5})
+    play(engine, match, a, b, "Écran", ["absent"] * 5)
     row = match.state["lanes"]["2"]["attempts"][-1]
     assert row["code"] == "ECRAN"
 
@@ -150,18 +183,18 @@ def test_a_word_of_the_wrong_length_is_refused():
     engine, match, a, b = make_match(alphabet="letters", length=5,
                                      secrets=("chien", "ecole"))
     with pytest.raises(ActionError):
-        engine.dispatch(match, a, "attempt", {"code": "chat", "marks": ["absent"] * 5})
+        engine.dispatch(match, a, "attempt", {"code": "chat"})
 
 
 def test_digits_are_not_a_word():
     engine, match, a, b = make_match(alphabet="letters", length=5,
                                      secrets=("chien", "ecole"))
     with pytest.raises(ActionError):
-        engine.dispatch(match, a, "attempt", {"code": "12345", "marks": ["absent"] * 5})
+        engine.dispatch(match, a, "attempt", {"code": "12345"})
 
 
 def test_solving_a_word_closes_the_lane():
     engine, match, a, b = make_match(alphabet="letters", length=5,
                                      secrets=("chien", "ecole"))
-    engine.dispatch(match, a, "attempt", {"code": "ecole", "marks": ["exact"] * 5})
+    play(engine, match, a, b, "ecole", ["exact"] * 5)
     assert match.state["lanes"]["2"]["solved_in"] == 1

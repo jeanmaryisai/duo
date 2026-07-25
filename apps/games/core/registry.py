@@ -22,6 +22,26 @@ class GameMode:
 
 
 @dataclass(frozen=True)
+class GameOption:
+    """A knob the players may turn when they start a match.
+
+    A mode is a preset; an option is a dial on top of it. The word game is why
+    this exists — "choose whatever word length you like" is a number, not four
+    more modes — and the drawing game uses it for board size and paint budget.
+
+    `key` is the `Match.config` key it writes. The setup form only accepts keys
+    a game has actually declared, so this list *is* the whitelist.
+    """
+
+    key: str
+    label: str
+    minimum: int
+    maximum: int
+    default: int
+    help: str = ""
+
+
+@dataclass(frozen=True)
 class GameSpec:
     slug: str
     name: str
@@ -29,10 +49,14 @@ class GameSpec:
     engine: type["BaseEngine"]
     template: str
     modes: tuple[GameMode, ...] = ()
+    options: tuple[GameOption, ...] = ()
     #: Realtime games run their own consumer and tick loop instead of the
     #: turn-based request/action cycle.
     realtime: bool = False
     order: int = 100
+
+    def option(self, key: str) -> GameOption | None:
+        return next((o for o in self.options if o.key == key), None)
 
     def mode(self, slug: str) -> GameMode:
         for mode in self.modes:

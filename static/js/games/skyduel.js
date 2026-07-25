@@ -326,6 +326,24 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, pads, fullscreen
       bar.appendChild(fill);
       side.appendChild(bar);
 
+      // Throttle stamina: a thin second bar under the health, because running
+      // out of push is survivable and running out of health is not.
+      const stam = document.createElement('span');
+      stam.className = 'arena-hud__stamina';
+      const stamFill = document.createElement('i');
+      stamFill.style.width = `${Math.round((plane.stam ?? 1) * 100)}%`;
+      stam.appendChild(stamFill);
+      side.appendChild(stam);
+
+      // Rounds left, one pip each — you should be able to count them without
+      // reading a number mid-dogfight.
+      const ammo = document.createElement('span');
+      ammo.className = `arena-hud__ammo${plane.rel > 0 ? ' is-reloading' : ''}`;
+      ammo.textContent = plane.rel > 0
+        ? 'RECHARGE'
+        : '▪'.repeat(plane.ammo) + '▫'.repeat(Math.max(0, (plane.mag || 7) - plane.ammo));
+      side.appendChild(ammo);
+
       const fx = document.createElement('span');
       fx.className = 'arena-hud__fx';
       if (plane.sh) fx.appendChild(badge('shield', false));

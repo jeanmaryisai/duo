@@ -394,6 +394,106 @@ def test_without_an_aim_a_plane_still_shoots_straight_ahead():
     assert bullet.vx > 0 and abs(bullet.vy) < 1e-6
 
 
+# --- ammunition -------------------------------------------------------------
+def test_a_magazine_runs_out_and_reloads():
+    """Seven rounds, then you are defenceless for a moment — holding the
+    trigger has to be a decision, not the obvious thing to do all the time."""
+    arena = _arena(map_name="ciel-ouvert")
+    plane = arena.planes[1]
+    plane.input = sim.Input(firing=True)
+
+    for _ in range(400):                       # long enough to empty the mag
+        arena._step_plane(plane, 1 / 60)
+        if plane.reloading > 0:
+            break
+    assert plane.ammo <= 0
+    assert plane.reloading > 0
+
+    fired = len(arena.bullets)
+    for _ in range(30):                        # still holding, but empty
+        arena._step_plane(plane, 1 / 60)
+    assert len(arena.bullets) == fired, "a reloading plane must not shoot"
+
+    # Let go of the trigger, or the fresh magazine is spent before we look.
+    plane.input = sim.Input(firing=False)
+    for _ in range(int(sim.RELOAD_TIME * 60) + 10):
+        arena._step_plane(plane, 1 / 60)
+    assert plane.ammo == sim.MAGAZINE
+    assert any(e["t"] == "reloaded" for e in arena.events)
+
+
+def test_exactly_seven_rounds_come_out_of_a_full_magazine():
+    arena = _arena(map_name="ciel-ouvert")
+    plane = arena.planes[1]
+    plane.input = sim.Input(firing=True)
+    while plane.reloading <= 0:
+        arena._step_plane(plane, 1 / 60)
+    assert len(arena.bullets) == sim.MAGAZINE
+
+
+def test_dying_hands_you_a_fresh_magazine():
+    arena = _arena(map_name="ciel-ouvert")
+    plane = arena.planes[1]
+    plane.ammo = 0
+    plane.reloading = 1.0
+    plane.reset(100, 100, 0.0)
+    assert (plane.ammo, plane.reloading) == (sim.MAGAZINE, 0.0)
+
+
+# --- stamina ----------------------------------------------------------------
+def test_the_throttle_runs_out_after_about_two_seconds():
+    arena = _arena(map_name="ciel-ouvert")
+    plane = arena.planes[1]
+    plane.input = sim.Input(thrust=1.0)
+    assert sim.BOOST_MAX == 2.0
+
+    for _ in range(int(1.5 * 60)):
+        arena._step_plane(plane, 1 / 60)
+    assert plane.stamina > 0, "still some left at a second and a half"
+
+    for _ in range(int(1.0 * 60)):
+        arena._step_plane(plane, 1 / 60)
+    assert plane.stamina == 0
+
+
+def test_easing_off_fills_the_tank_back_up():
+    arena = _arena(map_name="ciel-ouvert")
+    plane = arena.planes[1]
+    plane.stamina = 0.0
+    plane.input = sim.Input(thrust=0.0)
+    for _ in range(60):
+        arena._step_plane(plane, 1 / 60)
+    assert plane.stamina > 0.5
+
+
+def test_an_empty_tank_still_flies_just_slower():
+    """A plane that could be stopped dead would just be a target."""
+    def top_speed(stamina):
+        arena = _arena(map_name="ciel-ouvert")
+        plane = arena.planes[1]
+        plane.input = sim.Input(thrust=1.0)
+        for _ in range(240):
+            # Stamina and position both pinned: left to fly, the plane clips a
+            # cover slab and the bounce is what we would end up measuring.
+            plane.stamina = stamina
+            plane.x, plane.y = sim.WORLD_W / 2, 60.0
+            arena._step_plane(plane, 1 / 60)
+        return math.hypot(plane.vx, plane.vy)
+
+    empty = top_speed(0.0)
+    full = top_speed(sim.BOOST_MAX)
+    assert 0 < empty < full * 0.75
+
+
+def test_the_snapshot_carries_ammunition_and_stamina():
+    arena = _arena(map_name="ciel-ouvert")
+    plane = arena.snapshot()["planes"][0]
+    assert plane["ammo"] == sim.MAGAZINE
+    assert plane["mag"] == sim.MAGAZINE
+    assert plane["rel"] == 0
+    assert plane["stam"] == 1.0
+
+
 def test_a_nonsense_aim_is_ignored_rather_than_crashing():
     parsed = sim.Input.parse({"aim": "nord-est"})
     assert parsed.aim is None

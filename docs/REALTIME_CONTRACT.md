@@ -62,6 +62,7 @@ Unknown types are ignored silently.
 | `presence.call` | `{user, on}` | couple |
 | `match.state` | full redacted state, see below | **per user** |
 | `match.open` | `{id, game, name, mode, created_by, url}` | couple |
+| `match.closed` | `{id, by}` | couple — somebody quit; the match row is **gone** |
 | `match.error` | `{match, message}` | the actor only |
 
 ### `room.ready` bootstrap
@@ -111,7 +112,8 @@ The games that lean hardest on this, and what they hide:
 | Game | Hidden from whom |
 | --- | --- |
 | `numberduel`, `pinbreak` | the other lane's secret, until its owner reveals it |
-| `mirror` | the original from the copier (a **count** of filled cells goes to the describer, never the cells) |
+| `pinbreak` | also the pending guess's marking — only the secret's owner may `judge` |
+| `mirror` | the original, except during a **timed look**: when the window closes the cells stop being sent. The copier's work in progress is never sent to the person being copied — only a count |
 | `defuse` | the bomb from the reader and the manual from the holder, per module, until it is solved or the bomb goes off |
 | `discs`, `freethrow`, `racer`, `skyduel` | nothing — both partners watch the same board |
 
@@ -166,6 +168,9 @@ isn't this player's couple's.
                 "k", "d",
                 "lives": 2,            // three, then the round is over
                 "sh": false,           // shield: one free hit
+                "ammo": 4, "mag": 7,   // rounds left of the magazine
+                "rel": 0,              // seconds left of a reload, 0 if ready
+                "stam": 0.6,           // throttle stamina, 0..1
                 "fx": { "jam": 4.2 }   // effect -> seconds remaining
               } ],
   "bullets": [ { "x", "y", "o" } ],

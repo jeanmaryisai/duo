@@ -35,6 +35,17 @@ BULLET_LIFE = 1.4
 FIRE_COOLDOWN = 0.16
 BULLET_DAMAGE = 12.0
 
+#: Seven rounds, then you are reloading and defenceless. Holding the trigger is
+#: now a decision instead of the obvious thing to do all the time.
+MAGAZINE = 7
+RELOAD_TIME = 1.9
+
+#: The throttle is a sprint, not a cruise: two seconds of full power and it is
+#: spent, then it fills back up while you fly on the engine's own drift.
+BOOST_MAX = 2.0
+BOOST_REFILL = 0.7           # seconds of stamina regained per second at rest
+BOOST_FLOOR = 0.35           # thrust left once the tank is empty
+
 PLANE_RADIUS = 16.0
 MAX_HEALTH = 100.0
 RESPAWN_DELAY = 1.6
@@ -227,6 +238,11 @@ class Plane:
     kills: int = 0
     deaths: int = 0
     lives: int = LIVES
+    #: Rounds left before a reload, and the seconds left of that reload.
+    ammo: int = MAGAZINE
+    reloading: float = 0.0
+    #: Seconds of full throttle still available.
+    stamina: float = BOOST_MAX
     #: effect name -> seconds remaining. `shield` is a count, not a timer.
     effects: dict[str, float] = field(default_factory=dict)
     shield: bool = False
@@ -239,10 +255,13 @@ class Plane:
         self.health = MAX_HEALTH
         self.alive = True
         self.respawn_in = 0.0
-        # A fresh plane is a clean plane: no curses carried past a death, and
-        # no boons either.
+        # A fresh plane is a clean plane: no curses carried past a death, no
+        # boons either, and a full magazine and tank.
         self.effects.clear()
         self.shield = False
+        self.ammo = MAGAZINE
+        self.reloading = 0.0
+        self.stamina = BOOST_MAX
 
     def has(self, effect: str) -> bool:
         return self.effects.get(effect, 0.0) > 0.0
@@ -349,8 +368,27 @@ class Arena:
                 return
 
         plane.angle = (plane.angle + turn_in * turn_rate * dt) % (2 * math.pi)
-        ax = math.cos(plane.angle) * THRUST * thrust_scale * plane.input.thrust
-        ay = math.sin(plane.angle) * THRUST * thrust_scale * plane.input.thrust
+
+        # The throttle burns stamina, and only *releasing* it refills. Empty,
+        # you still fly — a plane that could be brought to a stop would just be
+        # a sitting target — but at a fraction of the push.
+        #
+        # Refilling while still holding the throttle would leave an empty tank
+        # oscillating between 0 and a sliver every other tick, which the HUD
+        # would show as a flickering bar.
+        want = plane.input.thrust
+        if want > 0:
+            if plane.stamina > 0:
+                plane.stamina = max(0.0, plane.stamina - want * dt)
+                throttle = want
+            else:
+                throttle = want * BOOST_FLOOR
+        else:
+            plane.stamina = min(BOOST_MAX, plane.stamina + BOOST_REFILL * dt)
+            throttle = 0.0
+
+        ax = math.cos(plane.angle) * THRUST * thrust_scale * throttle
+        ay = math.sin(plane.angle) * THRUST * thrust_scale * throttle
         plane.vx += (ax - plane.vx * DRAG) * dt
         plane.vy += (ay - plane.vy * DRAG) * dt
 
@@ -368,10 +406,22 @@ class Arena:
         self._collide_walls(plane)
 
         plane.cooldown -= dt
+        if plane.reloading > 0:
+            plane.reloading = max(0.0, plane.reloading - dt)
+            if plane.reloading == 0:
+                plane.ammo = MAGAZINE
+                self.events.append({"t": "reloaded", "pid": plane.pid})
+            return
+
         cooldown = FIRE_COOLDOWN * (0.45 if plane.has("rapid") else 1.0)
         if plane.input.firing and plane.cooldown <= 0 and not plane.has("jam"):
             plane.cooldown = cooldown
+            plane.ammo -= 1
             self._fire(plane)
+            if plane.ammo <= 0:
+                plane.reloading = RELOAD_TIME
+                self.events.append({"t": "reloading", "pid": plane.pid,
+                                    "seconds": RELOAD_TIME})
 
     def _fire(self, plane: Plane) -> None:
         # `spread` throws a three-shot fan; everything else is a single round.
@@ -629,6 +679,10 @@ class Arena:
                     "d": p.deaths,
                     "lives": max(p.lives, 0),
                     "sh": p.shield,
+                    "ammo": p.ammo,
+                    "mag": MAGAZINE,
+                    "rel": round(p.reloading, 2),
+                    "stam": round(p.stamina / BOOST_MAX, 2),
                     "fx": {k: round(v, 2) for k, v in p.effects.items()},
                 }
                 for p in self.planes.values()

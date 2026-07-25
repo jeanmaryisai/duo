@@ -1,10 +1,11 @@
-/* Code secret — same contract as Nombre juste: render, send, never grade.
+/* Code secret — render, send, never grade.
 
-   Feedback is per case, not a pair of totals. You type the code you proposed,
-   then tap each case to say what your duo told you about it:
-     absent → dedans (mal placé) → bien placé → absent …
-   With machine assist on, the marking strip disappears: the engine marks the
-   cases and says exactly which ones are well placed. */
+   A turn is two moves. You propose a code; your duo, the only person who can
+   see their own secret, marks it case by case: green for well placed, yellow
+   for the right symbol in the wrong place. `state.phase` says which of the two
+   the player whose turn it is owes.
+
+   With machine assist on there is no marking step at all — the engine does it. */
 const CYCLE = ['absent', 'near', 'exact'];
 const MARK_LABEL = { exact: 'bien placé', near: 'dedans, mal placé', absent: 'absent' };
 
@@ -16,8 +17,11 @@ export function mountPinBreak({ root, bus, socket, bootstrap }) {
     lockForm: root.querySelector('[data-pb="lock"]'),
     guessForm: root.querySelector('[data-pb="guess"]'),
     codeInput: root.querySelector('[data-pb="code"]'),
-    marks: root.querySelector('[data-pb="marks"]'),
-    marksHint: root.querySelector('[data-pb="marks-hint"]'),
+    judgePanel: root.querySelector('[data-pb="judge-panel"]'),
+    judgeCode: root.querySelector('[data-pb="judge-code"]'),
+    judgeMarks: root.querySelector('[data-pb="judge-marks"]'),
+    judgeSend: root.querySelector('[data-pb="judge-send"]'),
+    waiting: root.querySelector('[data-pb="waiting"]'),
     assist: root.querySelector('[data-pb="assist"]'),
     assistHint: root.querySelector('[data-pb="assist-hint"]'),
     rules: root.querySelector('[data-pb="rules"]'),
@@ -27,37 +31,41 @@ export function mountPinBreak({ root, bus, socket, bootstrap }) {
 
   const length = () => current.state?.length || 4;
   const letters = () => current.state?.alphabet === 'letters';
+  const myLane = () => current.state.lanes[String(current.you)];
+  const theirId = () => Object.keys(current.state.lanes).find((id) => id !== String(current.you));
+  const myTurn = () => current.state.turn === current.you && current.status !== 'finished';
+  const judging = () => myTurn() && current.state.phase === 'judge' && Boolean(myLane().pending);
 
-  /* --- the marking strip ------------------------------------------------- */
-  function resetMarks() {
-    marks = Array.from({ length: length() }, () => 'absent');
-    paintMarks();
-  }
-
+  /* --- the marking strip (used only when you are the judge) -------------- */
   function paintMarks() {
-    if (!els.marks) return;
-    const code = (els.codeInput?.value || '').toUpperCase();
-    els.marks.innerHTML = '';
+    if (!els.judgeMarks) return;
+    const pending = myLane().pending;
+    const code = (pending?.code || '').toUpperCase();
+    els.judgeMarks.innerHTML = '';
     for (let i = 0; i < length(); i += 1) {
       const cell = document.createElement('button');
       cell.type = 'button';
-      cell.className = `case case--${marks[i]}`;
+      cell.className = `case case--${marks[i] || 'absent'}`;
       cell.dataset.index = String(i);
       cell.textContent = code[i] || '·';
-      cell.setAttribute('aria-label', `Case ${i + 1} : ${MARK_LABEL[marks[i]]}`);
-      els.marks.appendChild(cell);
+      cell.setAttribute('aria-label', `Case ${i + 1} : ${MARK_LABEL[marks[i] || 'absent']}`);
+      els.judgeMarks.appendChild(cell);
     }
   }
 
-  els.marks?.addEventListener('click', (event) => {
+  els.judgeMarks?.addEventListener('click', (event) => {
     const cell = event.target.closest('[data-index]');
     if (!cell) return;
     const i = Number(cell.dataset.index);
-    marks[i] = CYCLE[(CYCLE.indexOf(marks[i]) + 1) % CYCLE.length];
+    marks[i] = CYCLE[(CYCLE.indexOf(marks[i] || 'absent') + 1) % CYCLE.length];
     paintMarks();
   });
 
-  els.codeInput?.addEventListener('input', paintMarks);
+  els.judgeSend?.addEventListener('click', () => {
+    socket.send('match.action', {
+      match: current.id, action: 'judge', payload: { marks: marks.slice() },
+    });
+  });
 
   /* --- actions ---------------------------------------------------------- */
   els.lockForm.addEventListener('submit', (event) => {
@@ -71,13 +79,10 @@ export function mountPinBreak({ root, bus, socket, bootstrap }) {
 
   els.guessForm.addEventListener('submit', (event) => {
     event.preventDefault();
-    const payload = { code: els.codeInput.value };
-    // With assist on the engine marks the cases itself, so sending our strip
-    // would be noise at best and a contradiction at worst.
-    if (!current.state?.assist) payload.marks = marks.slice();
-    socket.send('match.action', { match: current.id, action: 'attempt', payload });
+    socket.send('match.action', {
+      match: current.id, action: 'attempt', payload: { code: els.codeInput.value },
+    });
     els.codeInput.value = '';
-    resetMarks();
     els.codeInput.focus();
   });
 
@@ -105,12 +110,10 @@ export function mountPinBreak({ root, bus, socket, bootstrap }) {
     els.assist.textContent = on
       ? 'Machine assistante : active'
       : (mine ? 'Machine assistante : en attente de ton duo' : 'Machine assistante');
-    if (els.marks) els.marks.hidden = on;
-    if (els.marksHint) els.marksHint.hidden = on;
     if (els.assistHint) {
       els.assistHint.textContent = on
-        ? "C'est la machine qui marque les cases."
-        : 'Tape chaque case selon ce que ton duo t\'a dit.';
+        ? "C'est la machine qui corrige, plus personne n'a à marquer."
+        : "C'est ton duo qui corrige tes essais, et toi les siens.";
     }
   }
 
@@ -155,11 +158,20 @@ export function mountPinBreak({ root, bus, socket, bootstrap }) {
                     : `<p class="muted">${lane.attempt_count} essai(s).</p>`}
       ${lane.attempts.length ? `
         <table class="ledger">
-          <thead><tr><th>#</th><th>Essai</th><th>B · D</th></tr></thead>
+          <thead><tr><th>#</th><th>Essai</th><th>V · J</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>` : '<p class="empty">Le tableau est vide.</p>'}
       ${lane.solved_in ? `<p><strong>Percé en ${lane.solved_in} essais.</strong></p>` : ''}
       ${audit}`;
+  }
+
+  function turnLabel(state) {
+    if (state.status === 'finished') return 'Partie terminée';
+    if (!state.state.started) return `En attente des deux ${letters() ? 'mots' : 'codes'}`;
+    if (state.state.phase === 'judge') {
+      return myTurn() ? 'À toi de corriger' : 'Ton duo corrige ton essai';
+    }
+    return myTurn() ? 'À toi de proposer' : 'À ton duo de proposer';
   }
 
   function render(state) {
@@ -167,25 +179,34 @@ export function mountPinBreak({ root, bus, socket, bootstrap }) {
     current = state;
     const lanes = state.state.lanes;
     const mineId = String(state.you);
-    const theirId = Object.keys(lanes).find((id) => id !== mineId);
-    const yourTurn = state.state.turn === state.you;
     const size = state.state.length;
     const isLetters = letters();
+    const mine = lanes[mineId];
+    const other = lanes[theirId()];
 
-    els.turn.textContent = state.status === 'finished'
-      ? 'Partie terminée'
-      : (!state.state.started
-        ? `En attente des deux ${isLetters ? 'mots' : 'codes'}`
-        : (yourTurn ? 'À toi de proposer' : 'À ton duo'));
-    els.turn.className = `turn ${yourTurn ? 'turn--yours' : 'turn--theirs'}`;
-    window.duo?.setTension(yourTurn);
+    els.turn.textContent = turnLabel(state);
+    els.turn.className = `turn ${myTurn() ? 'turn--yours' : 'turn--theirs'}`;
+    window.duo?.setTension(myTurn());
 
-    els.mine.innerHTML = laneMarkup(lanes[mineId], { title: isLetters ? 'Ton mot' : 'Ton code', isMine: true, size, isLetters });
-    els.theirs.innerHTML = laneMarkup(lanes[theirId], { title: 'Le sien', isMine: false, size, isLetters });
-    els.lockForm.hidden = lanes[mineId].locked;
-    els.guessForm.hidden = !state.state.started || lanes[theirId].closed || !yourTurn;
-    root.querySelector('[data-pb="reveal"]').hidden = !(lanes[mineId].closed && !lanes[mineId].revealed);
-    root.querySelector('[data-pb="concede"]').hidden = !state.state.started || lanes[theirId].closed;
+    els.mine.innerHTML = laneMarkup(mine, { title: isLetters ? 'Ton mot' : 'Ton code', isMine: true, size, isLetters });
+    els.theirs.innerHTML = laneMarkup(other, { title: 'Le sien', isMine: false, size, isLetters });
+    els.lockForm.hidden = mine.locked;
+
+    // Exactly one of the three panels is ever on screen.
+    const canGuess = myTurn() && state.state.phase === 'guess'
+      && state.state.started && !other.closed;
+    els.guessForm.hidden = !canGuess;
+    els.judgePanel.hidden = !judging();
+    els.waiting.hidden = canGuess || judging() || !state.state.started
+      || state.status === 'finished';
+    if (!els.waiting.hidden) {
+      els.waiting.textContent = state.state.phase === 'judge'
+        ? 'Ton duo est en train de corriger ton essai.'
+        : 'Ton duo réfléchit à sa proposition.';
+    }
+
+    root.querySelector('[data-pb="reveal"]').hidden = !(mine.closed && !mine.revealed);
+    root.querySelector('[data-pb="concede"]').hidden = !state.state.started || other.closed;
 
     // Input shape follows the alphabet: a numeric keypad for digits, plain
     // text (uppercased by CSS) for a word.
@@ -204,8 +225,16 @@ export function mountPinBreak({ root, bus, socket, bootstrap }) {
         : `${size} chiffres.`;
     }
 
-    if (grew || marks.length !== size) resetMarks();
-    else paintMarks();
+    // A fresh strip for each guess you have to mark.
+    const pendingCode = mine.pending?.code || '';
+    if (grew || marks.length !== size || pendingCode !== (els.judgeCode?.dataset.code || '')) {
+      marks = Array.from({ length: size }, () => 'absent');
+    }
+    if (els.judgeCode) {
+      els.judgeCode.dataset.code = pendingCode;
+      els.judgeCode.textContent = pendingCode;
+    }
+    paintMarks();
     renderAssist(state.state);
   }
 

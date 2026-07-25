@@ -24,6 +24,18 @@
     <div class="shell">{% for message in messages %}<p class="card card--shared">{{ message }}</p>{% endfor %}</div>
   {% endif %}
 
+  {% comment %}
+  Leaving a game is a forfeit that erases it, so it is a deliberate button on
+  the page rather than something that happens when you wander off.
+  {% endcomment %}
+  {% if match and match.is_open %}
+    <form class="shell quit" method="post" action="{% url 'games:leave' match.id %}">
+      {% csrf_token %}
+      <button class="btn-ghost" data-leave>Quitter la partie</button>
+      <span class="dim">Quitter, c'est abandonner : la partie se termine et disparaît.</span>
+    </form>
+  {% endif %}
+
   <main class="shell stack">{% block content %}{% endblock %}</main>
   {% block scripts %}{% endblock %}
 </body>

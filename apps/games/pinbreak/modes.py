@@ -5,7 +5,7 @@ from, its length, whether repeats are allowed, and how much of the board stays
 on screen. "Quatre chiffres" and "un mot de cinq lettres" are the same engine
 with a different alphabet.
 """
-from apps.games.core.registry import GameMode
+from apps.games.core.registry import GameMode, GameOption
 
 HISTORY_FULL = "full"
 HISTORY_HIDDEN = "hidden"
@@ -44,23 +44,29 @@ MODES = (
     ),
     GameMode(
         slug="mot",
-        label="Mots — cinq lettres",
-        description="Le même jeu, mais chacun cache un mot de cinq lettres. Accents ignorés.",
+        label="Mots",
+        description="Le même jeu avec des mots. Choisis la longueur ci-dessous — accents ignorés.",
         config={"alphabet": ALPHABET_LETTERS, "length": 5, "repeats": True,
                 "history": HISTORY_FULL, "max_attempts": None},
     ),
     GameMode(
-        slug="mot-court",
-        label="Mots — quatre lettres",
-        description="Un mot de quatre lettres. Plus court, donc plus vicieux.",
-        config={"alphabet": ALPHABET_LETTERS, "length": 4, "repeats": True,
-                "history": HISTORY_FULL, "max_attempts": None},
+        slug="mot-memoire",
+        label="Mots — mémoire",
+        description="Des mots, et aucun tableau à l'écran. Vos essais, vous les retenez.",
+        config={"alphabet": ALPHABET_LETTERS, "length": 5, "repeats": True,
+                "history": HISTORY_HIDDEN, "max_attempts": None},
     ),
-    GameMode(
-        slug="mot-long",
-        label="Mots — six lettres",
-        description="Six lettres. Là il faut vraiment se parler.",
-        config={"alphabet": ALPHABET_LETTERS, "length": 6, "repeats": True,
-                "history": HISTORY_FULL, "max_attempts": None},
+)
+
+#: One dial on top of the presets. Word length is a number people want to
+#: choose, not four more modes — and it applies just as well to the digit modes.
+OPTIONS = (
+    GameOption(
+        key="length",
+        label="Longueur",
+        minimum=3,
+        maximum=8,
+        default=5,
+        help="chiffres ou lettres",
     ),
 )
