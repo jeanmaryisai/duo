@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Désamorçage · Duo{% endblock %}
+{% block content %}
+  <section class="stack" data-df-root>
+    <div class="row">
+      <h2 style="margin:0">Désamorçage</h2>
+      <span class="fuse mono" data-df="clock">—:—</span>
+      <span class="strikes mono" data-df="strikes"></span>
+      <span class="steps" data-df="steps"></span>
+    </div>
+
+    <p class="muted" style="max-width:66ch">
+      Appelez-vous. À chaque module, l'un de vous tient la bombe et l'autre a le
+      manuel — et vous changez de rôle au module suivant. Aucun des deux écrans ne
+      suffit tout seul. Trois erreurs et ça explose.
+    </p>
+
+    <div class="row">
+      <button type="button" class="btn-blend" data-df="arm" aria-pressed="false">Je suis prêt</button>
+      <span class="muted" data-df="arm-note"></span>
+    </div>
+
+    {% comment %}
+    Filled by defuse.js from the redacted state: you receive either the bomb or
+    the manual for the current module, never both.
+    {% endcomment %}
+    <div class="stack" data-df="stage"></div>
+
+    <div class="card card--shared" data-df="verdict" hidden></div>
+  </section>
+
+  {% include "partials/chat.html" %}
+
+  {{ bootstrap|json_script:"bootstrap" }}
+  <script type="module">
+    import { bootRoom } from "{% static 'js/room.js' %}";
+    import { mountDefuse } from "{% static 'js/games/defuse.js' %}";
+    const { bus, socket } = bootRoom({
+      stageEl: document.querySelector('[data-stage]'),
+      chatEl: document.querySelector('[data-chat-root]'),
+      you: {{ user.pk }},
+    });
+    mountDefuse({
+      root: document.querySelector('[data-df-root]'),
+      bus, socket,
+      bootstrap: JSON.parse(document.getElementById('bootstrap').textContent),
+    });
+  </script>
+{% endblock %}

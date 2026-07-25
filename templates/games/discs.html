@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Disques · Duo{% endblock %}
+{% block content %}
+  <section class="stack" data-dc-root>
+    <div class="row">
+      <h2 style="margin:0">Disques</h2>
+      <span class="turn" data-dc="turn">…</span>
+      <span class="pill mono" data-dc="readout"></span>
+    </div>
+
+    <p class="muted" style="max-width:64ch">
+      Ton camp est en bas. Envoie <strong>tous</strong> tes disques de l'autre côté du mur —
+      il n'y a qu'une ouverture, au centre. À chaque tour tu peux tirer un de tes
+      disques <em>ou</em> un des siens : renvoyer les siens hors de ton camp, c'est
+      souvent le meilleur coup.
+    </p>
+
+    <div class="table">
+      <canvas data-dc="board"></canvas>
+    </div>
+
+    <div class="row">
+      <span class="muted" data-dc="hint"></span>
+    </div>
+
+    <div class="scoreboard" data-dc="score"></div>
+  </section>
+
+  {% include "partials/chat.html" %}
+
+  {{ bootstrap|json_script:"bootstrap" }}
+  <script type="module">
+    import { bootRoom } from "{% static 'js/room.js' %}";
+    import { mountDiscs } from "{% static 'js/games/discs.js' %}";
+    const { bus, socket } = bootRoom({
+      stageEl: document.querySelector('[data-stage]'),
+      chatEl: document.querySelector('[data-chat-root]'),
+      you: {{ user.pk }},
+    });
+    mountDiscs({
+      root: document.querySelector('[data-dc-root]'),
+      bus, socket,
+      bootstrap: JSON.parse(document.getElementById('bootstrap').textContent),
+    });
+  </script>
+{% endblock %}

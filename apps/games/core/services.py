@@ -145,7 +145,11 @@ def _record(match: Match, actor, events) -> None:
 
 def _settle(match: Match, engine) -> None:
     results = engine.results(match)
-    winner_id = next((r["user_id"] for r in results if r["outcome"] == "win"), None)
+    # A winner is the *single* player who won. A co-operative game reports both
+    # partners as winners, and there is no distinguished winner in that case —
+    # picking the first row would invent one.
+    winners = [r["user_id"] for r in results if r["outcome"] == "win"]
+    winner_id = winners[0] if len(winners) == 1 else None
     for result in results:
         MatchScore.objects.update_or_create(
             match=match,

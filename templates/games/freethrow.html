@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Lancer franc · Duo{% endblock %}
+{% block content %}
+  <section class="stack" data-ft-root>
+    <div class="row">
+      <h2 style="margin:0">Lancer franc</h2>
+      <span class="turn" data-ft="turn">…</span>
+      <span class="pill mono" data-ft="conditions"></span>
+      <span class="pill mono" data-ft="readout"></span>
+    </div>
+
+    <p class="muted" style="max-width:64ch">
+      Glisse depuis le ballon : la direction donne l'angle, la longueur donne la
+      force. Le serveur fait voler le ballon — vous voyez tous les deux exactement
+      le même tir.
+    </p>
+
+    <div class="court">
+      <canvas data-ft="court"></canvas>
+    </div>
+
+    <div class="row">
+      <span class="muted" data-ft="hint"></span>
+    </div>
+
+    <div class="scoreboard" data-ft="board"></div>
+  </section>
+
+  {% include "partials/chat.html" %}
+
+  {{ bootstrap|json_script:"bootstrap" }}
+  <script type="module">
+    import { bootRoom } from "{% static 'js/room.js' %}";
+    import { mountFreeThrow } from "{% static 'js/games/freethrow.js' %}";
+    const { bus, socket } = bootRoom({
+      stageEl: document.querySelector('[data-stage]'),
+      chatEl: document.querySelector('[data-chat-root]'),
+      you: {{ user.pk }},
+    });
+    mountFreeThrow({
+      root: document.querySelector('[data-ft-root]'),
+      bus, socket,
+      bootstrap: JSON.parse(document.getElementById('bootstrap').textContent),
+    });
+  </script>
+{% endblock %}

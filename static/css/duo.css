@@ -349,6 +349,146 @@ input.worded {
   border-top: 1px dashed var(--edge);
 }
 
+/* --- pixel pads (Miroir) ------------------------------------------------ */
+.grid--pads { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.pad {
+  width: 100%;
+  aspect-ratio: 1;
+  display: block;
+  background: var(--bark);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-sm);
+  image-rendering: pixelated;
+  cursor: crosshair;
+}
+/* --- the court (Lancer franc) ------------------------------------------- */
+.court {
+  width: 100%;
+  aspect-ratio: 900 / 520;
+  background: var(--bark);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.court canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+/* --- the table (Disques) — portrait, so it fits a phone held upright ----- */
+.table {
+  width: min(100%, 420px);
+  margin-inline: auto;
+  aspect-ratio: 600 / 900;
+  background: var(--bark);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.table canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; touch-action: none; }
+
+.scoreboard { display: flex; gap: 1rem; flex-wrap: wrap; }
+.score-side {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.6rem 0.9rem;
+  min-width: 9rem;
+  border-left: 4px solid var(--who);
+  background: var(--surface);
+}
+.score-side strong { font-family: var(--display); font-size: 1.5rem; color: var(--who); }
+
+/* --- the bomb (Désamorçage) --------------------------------------------- */
+.fuse {
+  font-family: var(--mono);
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--blend);
+  padding: 0.15rem 0.6rem;
+  border: 2px solid currentColor;
+  border-radius: 0;
+}
+.fuse.is-urgent, .strikes.is-urgent { color: var(--ink-one); }
+.strikes { font-family: var(--mono); font-size: 1.1rem; letter-spacing: 0.3em; color: var(--dim); }
+.steps { display: inline-flex; gap: 4px; }
+.step {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  font: 600 0.7rem var(--mono);
+  color: var(--dim);
+  border: 2px solid var(--edge);
+}
+.step.is-now { color: var(--blend); border-color: var(--blend); }
+.step.is-done { color: #06210e; background: var(--ink-two); border-color: var(--ink-two); }
+
+/* Wires: the colour is named as well as shown. Two people describing colours
+   down a phone line should not also be fighting colour blindness. */
+.wires { display: grid; gap: 0.4rem; }
+.wire {
+  display: grid;
+  grid-template-columns: 1.6rem 1fr auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  background: var(--bark);
+  border: 2px solid var(--edge);
+  border-radius: 0;
+  color: var(--paper);
+  cursor: pointer;
+  text-align: left;
+}
+.wire:hover:not(:disabled) { border-color: var(--wire); }
+.wire:disabled { opacity: 0.5; cursor: default; }
+.wire__n { font: 600 0.8rem var(--mono); color: var(--dim); }
+.wire__line { height: 8px; background: var(--wire); border: 1px solid rgba(0, 0, 0, 0.35); }
+.wire__name { font: 400 0.78rem var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+
+.keypad { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.keycap {
+  min-width: 3.2rem;
+  padding: 0.7rem 0.6rem;
+  font: 400 1rem "Press Start 2P", var(--mono);
+  color: var(--paper);
+  background: var(--surface-hi);
+  border: 2px solid var(--edge);
+  border-radius: 0;
+  cursor: pointer;
+}
+.keycap:hover:not(:disabled) { border-color: var(--blend); }
+.keycap:disabled { opacity: 0.5; cursor: default; }
+.keycap--word { font-size: 0.7rem; letter-spacing: 0.06em; }
+.keycap--flat { cursor: default; padding: 0.4rem 0.5rem; min-width: 2.4rem; }
+
+.bomb-display {
+  margin: 0;
+  padding: 0.6rem 1rem;
+  font: 400 1.5rem "Press Start 2P", var(--mono);
+  color: var(--warn);
+  background: #0a1410;
+  border: 2px solid var(--edge);
+  text-align: center;
+  letter-spacing: 0.1em;
+}
+.manual { margin: 0; padding-left: 1.4rem; color: var(--muted); }
+.manual li { margin-bottom: 0.35rem; }
+.manual--column { list-style: decimal; }
+.is-boom { border-color: var(--ink-one); }
+
+.palette { display: flex; flex-wrap: wrap; gap: 6px; }
+.swatch {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 2px solid var(--edge);
+  border-radius: 0;              /* pixel art has no round corners */
+  background: transparent;
+  cursor: pointer;
+}
+.swatch[aria-pressed="true"] { border-color: var(--paper); transform: scale(1.08); }
+.swatch--eraser {
+  color: var(--dim);
+  font: 600 1rem var(--mono);
+  background: var(--bark);
+}
+
 /* --- turn banner ------------------------------------------------------- */
 .turn {
   display: inline-flex;

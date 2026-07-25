@@ -45,6 +45,11 @@ LOCAL_APPS = [
     "apps.games.numberduel",
     "apps.games.pinbreak",
     "apps.games.skyduel",
+    "apps.games.mirror",
+    "apps.games.defuse",
+    "apps.games.freethrow",
+    "apps.games.discs",
+    "apps.games.racer",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS

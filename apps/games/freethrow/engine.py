@@ -1,0 +1,142 @@
+"""Lancer franc — chacun son tour, un ballon, un panier.
+
+A shot is a turn, not a realtime session: you pick an angle and a power, the
+server flies the ball and hands both browsers the same trajectory to replay.
+So there is nothing to desynchronise and nothing a client could fake.
+
+The conditions (distance, and wind if the mode has any) are generated from the
+match id, shown *before* you shoot, and identical for both partners on the same
+shot number — nobody gets an easier round than the other.
+"""
+from __future__ import annotations
+
+from apps.games.core.engine import ActionError, BaseEngine, Event, Outcome, action
+from apps.games.core.registry import GameSpec
+
+from . import shot as physics
+from .modes import MODES
+
+
+class FreeThrowEngine(BaseEngine):
+    slug = "freethrow"
+
+    def initial_state(self, match) -> dict:
+        return {
+            # Nothing to lock in: the game is live from the first tap.
+            "started": True,
+            "turn": match.created_by_id,
+            "index": 0,
+            "shots": {str(u.pk): [] for u in match.couple.members()},
+            "last": None,
+        }
+
+    # --- config -----------------------------------------------------------
+    def _per_player(self, match) -> int:
+        return int(match.config.get("shots", 5))
+
+    def _distances(self, match):
+        walk = match.config.get("walk_back")
+        return physics.DISTANCES if walk else (physics.DISTANCES[0],)
+
+    def _conditions(self, match, index: int) -> physics.Conditions:
+        return physics.conditions_for(
+            seed=match.pk or 0,
+            index=index,
+            wind_max=float(match.config.get("wind", 0)),
+            distances=self._distances(match),
+        )
+
+    # --- actions ----------------------------------------------------------
+    @action("shoot")
+    def shoot(self, match, actor, payload) -> Outcome:
+        self.require_turn(match, actor)
+        mine = match.state["shots"][str(actor.pk)]
+        if len(mine) >= self._per_player(match):
+            raise ActionError("Tu as tiré tous tes ballons.")
+
+        try:
+            angle = float(payload["angle"])
+            power = float(payload["power"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ActionError("Visée illisible.") from exc
+
+        index = match.state["index"]
+        result = physics.shoot(angle, power, self._conditions(match, index))
+
+        # The ledger keeps the summary; the trajectory lives only in `last`,
+        # where it is overwritten by the next shot. An append-only event log is
+        # the wrong place for a hundred coordinate pairs per turn.
+        summary = {k: v for k, v in result.items() if k != "frames"}
+        mine.append(summary)
+        match.state["last"] = {"by": actor.pk, **result}
+        match.state["index"] = index + 1
+
+        events = [Event("ft.shot", {"by": actor.pk, **summary})]
+        self.swap_turn(match, actor)
+
+        finished = all(
+            len(shots) >= self._per_player(match) for shots in match.state["shots"].values()
+        )
+        if finished:
+            events.append(Event("match.finished", {}))
+        return Outcome(events=events, finished=finished)
+
+    # --- scoring ----------------------------------------------------------
+    @staticmethod
+    def _tally(shots) -> dict:
+        made = sum(1 for s in shots if s["made"])
+        swishes = sum(1 for s in shots if s["swish"])
+        # A swish is worth a little extra, so a clean shooter beats a lucky one
+        # on equal makes.
+        return {"shots": len(shots), "made": made, "swishes": swishes,
+                "points": made * 10 + swishes * 5}
+
+    # --- projection -------------------------------------------------------
+    def public_state(self, match, viewer) -> dict:
+        per_player = self._per_player(match)
+        # Nothing here is secret: both partners watch the same ball. The court
+        # geometry rides along so the canvas has one source of truth for it.
+        conditions = self._conditions(match, match.state["index"])
+        return {
+            "started": True,
+            "turn": match.state["turn"],
+            "shots": {uid: list(shots) for uid, shots in match.state["shots"].items()},
+            "tally": {uid: self._tally(shots) for uid, shots in match.state["shots"].items()},
+            "per_player": per_player,
+            "index": match.state["index"],
+            "last": match.state["last"],
+            "next": {"distance": conditions.distance, "wind": conditions.wind},
+            "court": {
+                "w": physics.COURT_W, "h": physics.COURT_H,
+                "floor": physics.FLOOR_Y, "ball": physics.BALL_R,
+                "shoot_x": physics.SHOOT_X, "shoot_y": physics.SHOOT_Y,
+                "rim_y": physics.RIM_Y, "rim_half": physics.RIM_HALF,
+                "board_top": physics.BOARD_TOP, "board_offset": physics.BOARD_OFFSET,
+            },
+        }
+
+    def results(self, match) -> list[dict]:
+        tallies = {int(uid): self._tally(shots) for uid, shots in match.state["shots"].items()}
+        best = max(t["points"] for t in tallies.values())
+        winners = [uid for uid, t in tallies.items() if t["points"] == best]
+
+        rows = []
+        for user_id, tally in tallies.items():
+            if len(winners) > 1:
+                outcome = "draw"
+            else:
+                outcome = "win" if user_id in winners else "loss"
+            rows.append({"user_id": user_id, "score": tally["points"],
+                         "outcome": outcome, "detail": tally})
+        return rows
+
+
+SPEC = GameSpec(
+    slug="freethrow",
+    name="Lancer franc",
+    tagline="Un angle, une force, un panier. Chacun ses cinq ballons.",
+    engine=FreeThrowEngine,
+    template="games/freethrow.html",
+    modes=MODES,
+    order=60,
+)

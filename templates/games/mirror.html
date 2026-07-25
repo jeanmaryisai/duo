@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Miroir · Duo{% endblock %}
+{% block content %}
+  {% include "partials/line_stage.html" %}
+
+  <section class="stack" data-mi-root>
+    <div class="row">
+      <h2 style="margin:0">Miroir</h2>
+      <span class="turn" data-mi="turn">…</span>
+      <span class="muted mono">{{ match.config.size }}×{{ match.config.size }} · {{ match.mode }}</span>
+    </div>
+
+    <p class="muted" style="max-width:64ch">
+      Dessine ton motif, verrouille-le, puis décris-le à voix haute. Ton duo doit
+      le reproduire sans jamais le voir. Les rangées et les colonnes sont
+      numérotées, et une ligne plus claire marque toutes les quatre cases : servez-vous-en.
+    </p>
+
+    <div class="grid grid--pads">
+      <article class="card card--one stack" data-mi="mine-panel">
+        <h3 style="margin:0">Ton dessin</h3>
+        <canvas class="pad" data-mi="mine-canvas"></canvas>
+        <div class="palette" data-mi="mine-palette"></div>
+        <p class="muted" style="margin:0" data-mi="mine-note"></p>
+        <div class="row">
+          <button type="button" class="btn-one" data-mi="lock">Verrouiller</button>
+          <button type="button" class="btn-ghost" data-mi="clear-mine">Effacer</button>
+        </div>
+      </article>
+
+      <article class="card card--two stack" data-mi="copy-panel" hidden>
+        <h3 style="margin:0">Ta copie du sien</h3>
+        <canvas class="pad" data-mi="copy-canvas"></canvas>
+        <div class="palette" data-mi="copy-palette"></div>
+        <p class="muted" style="margin:0" data-mi="copy-note"></p>
+        <div class="row">
+          <button type="button" class="btn-two" data-mi="submit">Rendre ma copie</button>
+          <button type="button" class="btn-ghost" data-mi="clear-copy">Effacer</button>
+        </div>
+      </article>
+    </div>
+
+    <div class="card card--shared" data-mi="scores" hidden></div>
+  </section>
+
+  {% include "partials/chat.html" %}
+
+  {{ bootstrap|json_script:"bootstrap" }}
+  <script type="module">
+    import { bootRoom } from "{% static 'js/room.js' %}";
+    import { mountMirror } from "{% static 'js/games/mirror.js' %}";
+    const { bus, socket } = bootRoom({
+      stageEl: document.querySelector('[data-stage]'),
+      chatEl: document.querySelector('[data-chat-root]'),
+      you: {{ user.pk }},
+    });
+    mountMirror({
+      root: document.querySelector('[data-mi-root]'),
+      bus, socket,
+      bootstrap: JSON.parse(document.getElementById('bootstrap').textContent),
+    });
+  </script>
+{% endblock %}
