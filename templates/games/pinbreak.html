@@ -29,16 +29,22 @@
         <input id="pb-code" class="numeric" name="code" inputmode="numeric" pattern="[0-9]*"
                maxlength="{{ match.config.length }}" required style="max-width:10rem">
       </div>
-      <div class="row">
+      <div class="row" data-pb="counts">
         <label for="pb-exact">Bien placés</label>
-        <input id="pb-exact" name="exact" type="number" min="0" max="{{ match.config.length }}" value="0" required style="max-width:5rem">
-        <label for="pb-misplaced">Mal placés</label>
-        <input id="pb-misplaced" name="misplaced" type="number" min="0" max="{{ match.config.length }}" value="0" required style="max-width:5rem">
+        <input id="pb-exact" name="exact" type="number" min="0" max="{{ match.config.length }}" value="0" style="max-width:5rem">
+        <label for="pb-misplaced">Bons chiffres, mal placés</label>
+        <input id="pb-misplaced" name="misplaced" type="number" min="0" max="{{ match.config.length }}" value="0" style="max-width:5rem">
+      </div>
+      <div class="row">
         <button class="btn-two">Inscrire</button>
+        <span class="muted" data-pb="assist-hint"></span>
       </div>
     </form>
 
     <div class="row">
+      <button type="button" class="btn-ghost" data-pb="assist" aria-pressed="false">
+        Machine assistante
+      </button>
       <button type="button" class="btn-ghost" data-pb="undo">Effacer mon dernier essai</button>
       <button type="button" class="btn-ghost" data-pb="reveal">Révéler mon code</button>
     </div>

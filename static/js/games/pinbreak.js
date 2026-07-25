@@ -6,6 +6,9 @@ export function mountPinBreak({ root, bus, socket, bootstrap }) {
     theirs: root.querySelector('[data-pb="theirs"]'),
     lockForm: root.querySelector('[data-pb="lock"]'),
     guessForm: root.querySelector('[data-pb="guess"]'),
+    counts: root.querySelector('[data-pb="counts"]'),
+    assist: root.querySelector('[data-pb="assist"]'),
+    assistHint: root.querySelector('[data-pb="assist-hint"]'),
   };
   let current = bootstrap;
 
@@ -28,6 +31,33 @@ export function mountPinBreak({ root, bus, socket, bootstrap }) {
     els.guessForm.reset();
     els.guessForm.querySelector('input').focus();
   });
+
+  // Machine assist: ask for it, and it turns on only once your duo has too.
+  els.assist?.addEventListener('click', () => {
+    const mine = Boolean(current.state?.assist_votes?.[String(current.you)]);
+    socket.send('match.action', {
+      match: current.id, action: 'assist', payload: { on: !mine },
+    });
+  });
+
+  function renderAssist(state) {
+    if (!els.assist) return;
+    const votes = state.assist_votes || {};
+    const mine = Boolean(votes[String(current.you)]);
+    const on = Boolean(state.assist);
+    els.assist.setAttribute('aria-pressed', String(mine));
+    els.assist.textContent = on
+      ? 'Machine assistante : active'
+      : (mine ? 'Machine assistante : en attente de ton duo' : 'Machine assistante');
+    // When the engine grades, typing the counts yourself is meaningless.
+    if (els.counts) els.counts.hidden = on;
+    root.querySelectorAll('[data-pb="counts"] input').forEach((i) => { i.required = !on; });
+    if (els.assistHint) {
+      els.assistHint.textContent = on
+        ? "C'est la machine qui compte."
+        : 'Ton duo te donne les deux chiffres, tu les inscris.';
+    }
+  }
 
   root.querySelector('[data-pb="undo"]')?.addEventListener('click', () =>
     socket.send('match.action', { match: current.id, action: 'undo', payload: {} }));
@@ -92,6 +122,7 @@ export function mountPinBreak({ root, bus, socket, bootstrap }) {
     els.lockForm.querySelector('input').maxLength = length;
     els.guessForm.querySelector('input[name=code]').maxLength = length;
     root.querySelector('[data-pb="reveal"]').hidden = !(lanes[mineId].closed && !lanes[mineId].revealed);
+    renderAssist(state.state);
   }
 
   bus.on('match.state', (state) => { if (state.id === current.id) render(state); });

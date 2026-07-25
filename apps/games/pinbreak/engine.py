@@ -21,6 +21,9 @@ class PinBreakEngine(BaseEngine):
         return {
             "started": False,
             "turn": None,
+            # Machine assist is opt-in *by both people*: one player asking for
+            # it would change the game for the other without their say.
+            "assist": {str(u.pk): False for u in match.couple.members()},
             "lanes": {str(u.pk): self._empty_lane() for u in match.couple.members()},
         }
 
@@ -37,6 +40,12 @@ class PinBreakEngine(BaseEngine):
 
     def _length(self, match) -> int:
         return int(match.config.get("length", 4))
+
+    @staticmethod
+    def _assist_on(match) -> bool:
+        """True only when both partners have switched it on."""
+        votes = match.state.get("assist") or {}
+        return bool(votes) and all(votes.values())
 
     def _clean_code(self, match, raw) -> str:
         length = self._length(match)
@@ -76,13 +85,18 @@ class PinBreakEngine(BaseEngine):
 
         code = self._clean_code(match, payload.get("code"))
         length = self._length(match)
-        try:
-            exact = int(payload["exact"])
-            misplaced = int(payload["misplaced"])
-        except (KeyError, TypeError, ValueError) as exc:
-            raise ActionError("Inscris les deux chiffres que ton duo t'a donnés.") from exc
-        if not is_plausible(length, exact, misplaced):
-            raise ActionError("Ce résultat est impossible. Redemande-le à ton duo.")
+        if self._assist_on(match):
+            # Both partners asked the machine to referee, so it grades the
+            # guess itself instead of trusting what was typed in.
+            exact, misplaced = grade(lane["secret"], code)
+        else:
+            try:
+                exact = int(payload["exact"])
+                misplaced = int(payload["misplaced"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ActionError("Inscris les deux chiffres que ton duo t'a donnés.") from exc
+            if not is_plausible(length, exact, misplaced):
+                raise ActionError("Ce résultat est impossible. Redemande-le à ton duo.")
         if any(a["code"] == code for a in lane["attempts"]):
             raise ActionError("Ce code a déjà été essayé.")
 
@@ -104,6 +118,18 @@ class PinBreakEngine(BaseEngine):
         if finished:
             events.append(Event("match.finished", {}))
         return Outcome(events=events, finished=finished)
+
+    @action("assist")
+    def assist(self, match, actor, payload) -> Outcome:
+        """Ask the machine to give the hints. It only takes effect once BOTH
+        partners have asked — until then the app keeps the notebook and the
+        two of you keep doing the counting out loud."""
+        votes = match.state.setdefault(
+            "assist", {str(u.pk): False for u in match.couple.members()}
+        )
+        votes[str(actor.pk)] = bool(payload.get("on", True))
+        on = self._assist_on(match)
+        return Outcome(events=[Event("pin.assist", {"by": actor.pk, "votes": dict(votes), "on": on})])
 
     @action("undo")
     def undo(self, match, actor, payload) -> Outcome:
@@ -178,7 +204,9 @@ class PinBreakEngine(BaseEngine):
                 "conceded": lane["conceded"],
                 "revealed": lane["revealed"],
                 "closed": self._lane_closed(lane),
-                "audit": self.audit(lane) if lane["revealed"] else None,
+                # With machine assist there is nothing to audit: the engine
+                # graded every row, so a mismatch is impossible by construction.
+                "audit": (self.audit(lane) if lane["revealed"] and not self._assist_on(match) else None),
             }
         return {
             "started": match.state["started"],
@@ -186,6 +214,8 @@ class PinBreakEngine(BaseEngine):
             "lanes": lanes,
             "length": self._length(match),
             "hidden_history": history == HISTORY_HIDDEN,
+            "assist_votes": dict(match.state.get("assist") or {}),
+            "assist": self._assist_on(match),
         }
 
     def results(self, match) -> list[dict]:
