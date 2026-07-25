@@ -68,6 +68,7 @@ export function bootRoom({ stageEl, chatEl, you }) {
       const mascot = new Mascot({
         root: layer,
         skin: member.mascot,
+        style: member.style,
         // The sprite engine paints real pixels, so it needs a resolved colour,
         // not a CSS custom-property reference.
         ink: member.ink === 'ink-two' ? INK_TWO : INK_ONE,

@@ -1,7 +1,74 @@
 {% extends "base.html" %}
+{% load static %}
+{% block title %}Ta mascotte · Duo{% endblock %}
 {% block content %}
-  <section class="card card--shared stack">
-    <h2>Ton profil</h2>
-    <form method="post" class="stack">{% csrf_token %}{{ form.as_p }}<button>Enregistrer</button></form>
+  <section class="card card--shared stack" style="max-width:640px;margin-inline:auto">
+    <p class="eyebrow" style="margin:0">Toi</p>
+    <h2>Ta mascotte</h2>
+    <p class="muted" style="margin:0">
+      Choisis ton nom, ton animal, un accessoire et ta couleur. C'est tout ton
+      profil — il n'y a pas de compte à gérer.
+    </p>
+
+    {% comment %} Live preview: the same sprite engine the room uses. {% endcomment %}
+    <div class="preview-stage" data-preview></div>
+
+    <form method="post" class="stack" data-profile>
+      {% csrf_token %}
+
+      <label for="{{ form.display_name.id_for_label }}">{{ form.display_name.label }}</label>
+      {{ form.display_name }}
+
+      <p class="eyebrow" style="margin:.6rem 0 0">{{ form.mascot_skin.label }}</p>
+      <div class="picker">{{ form.mascot_skin }}</div>
+
+      <p class="eyebrow" style="margin:.6rem 0 0">{{ form.mascot_style.label }}</p>
+      <div class="picker">{{ form.mascot_style }}</div>
+
+      <p class="eyebrow" style="margin:.6rem 0 0">{{ form.ink.label }}</p>
+      <div class="picker">{{ form.ink }}</div>
+
+      <button class="btn-one">Enregistrer</button>
+    </form>
   </section>
+
+  <script type="module">
+    import { Mascot } from "{% static 'js/mascot.js' %}";
+
+    const stage = document.querySelector('[data-preview]');
+    const form = document.querySelector('[data-profile]');
+    const INK = { 'ink-one': '#f0426b', 'ink-two': '#4fbf6a' };
+    let mascot = null;
+
+    function value(name, fallback) {
+      const el = form.querySelector(`[name="${name}"]:checked`);
+      return el ? el.value : fallback;
+    }
+
+    function rebuild() {
+      stage.innerHTML = '';
+      mascot = new Mascot({
+        root: stage,
+        skin: value('mascot_skin', 'cat'),
+        style: value('mascot_style', 'neutral'),
+        ink: INK[value('ink', 'ink-one')] || INK['ink-one'],
+      });
+      mascot.moveTo(0.5, 0.55);
+    }
+
+    // Any change to the picks rebuilds the sprite so you see it before saving.
+    form.addEventListener('change', rebuild);
+    rebuild();
+
+    let last = performance.now();
+    (function frame(now) {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      mascot?.update(dt, stage.getBoundingClientRect());
+      requestAnimationFrame(frame);
+    })(last);
+
+    // Clicking the preview makes it wave, so the accessory is easy to judge.
+    stage.addEventListener('click', () => mascot?.play('wave'));
+  </script>
 {% endblock %}

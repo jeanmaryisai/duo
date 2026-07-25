@@ -228,11 +228,24 @@ input:focus-visible, button:focus-visible, select:focus-visible, a:focus-visible
 }
 input.numeric { font-family: var(--mono); font-size: 1.45rem; letter-spacing: 0.1em; }
 
-/* Django's RadioSelect renders a <ul>; make each choice a tidy inline row
-   instead of a bulleted list with full-width controls. */
-ul[id^="id_"] { list-style: none; margin: 0.2rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; }
-ul[id^="id_"] li { margin: 0; }
-ul[id^="id_"] label { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; }
+/* Django's RadioSelect renders a wrapper with one block per choice — a <div>
+   in Django 4+, a <ul> before that. Either way each choice would sit on its own
+   full-width line; make them flow as a tidy row instead. */
+ul[id^="id_"], div[id^="id_"] {
+  list-style: none;
+  margin: 0.2rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+}
+ul[id^="id_"] > li, div[id^="id_"] > div { margin: 0; }
+ul[id^="id_"] label, div[id^="id_"] label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+}
 
 .row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 .verdicts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; }
@@ -660,4 +673,132 @@ body.is-shaking { animation: duo-shake 0.5s steps(5, end) 1; }
   .dock { right: 0.75rem; bottom: 0.75rem; }
   .dock__panel { bottom: 66px; }
   .dock__panel .chat__log { height: 40vh; }
+}
+
+/* =========================================================================
+   Pixel icon set
+   Drawn with box-shadow: one element, a grid of hard 3px squares, no images
+   and no font. `--p` is the pixel size, `--c` the ink. Each glyph is a list
+   of offsets, so adding one is a line of CSS rather than an asset.
+   ========================================================================= */
+
+.gi {
+  --p: 3px;
+  --c: currentColor;
+  position: relative;
+  display: inline-block;
+  width: var(--p);
+  height: var(--p);
+  margin: 0 calc(var(--p) * 4) 0 0;
+  vertical-align: -1px;
+  background: transparent;
+  flex: none;
+}
+
+/* A hand waving: palm block + three raised fingers. */
+.gi-wave  { box-shadow:
+  0 0 0 0 var(--c), var(--p) 0 0 0 var(--c), calc(var(--p)*2) 0 0 0 var(--c),
+  0 var(--p) 0 0 var(--c), var(--p) var(--p) 0 0 var(--c), calc(var(--p)*2) var(--p) 0 0 var(--c),
+  var(--p) calc(var(--p)*-1) 0 0 var(--c), calc(var(--p)*3) calc(var(--p)*-1) 0 0 var(--c),
+  calc(var(--p)*-1) 0 0 0 var(--c); }
+
+/* Classic 5x4 pixel heart. */
+.gi-heart { box-shadow:
+  0 0 0 0 var(--c), calc(var(--p)*2) 0 0 0 var(--c),
+  calc(var(--p)*-1) var(--p) 0 0 var(--c), 0 var(--p) 0 0 var(--c), var(--p) var(--p) 0 0 var(--c),
+  calc(var(--p)*2) var(--p) 0 0 var(--c), calc(var(--p)*3) var(--p) 0 0 var(--c),
+  0 calc(var(--p)*2) 0 0 var(--c), var(--p) calc(var(--p)*2) 0 0 var(--c),
+  calc(var(--p)*2) calc(var(--p)*2) 0 0 var(--c),
+  var(--p) calc(var(--p)*3) 0 0 var(--c); }
+
+/* A pointing finger. */
+.gi-poke  { box-shadow:
+  0 0 0 0 var(--c), var(--p) 0 0 0 var(--c), calc(var(--p)*2) 0 0 0 var(--c),
+  calc(var(--p)*3) 0 0 0 var(--c),
+  0 var(--p) 0 0 var(--c), var(--p) var(--p) 0 0 var(--c),
+  0 calc(var(--p)*-1) 0 0 var(--c); }
+
+/* A spiral hint: two arms around a centre. */
+.gi-spin  { box-shadow:
+  var(--p) 0 0 0 var(--c), calc(var(--p)*2) 0 0 0 var(--c),
+  0 var(--p) 0 0 var(--c), calc(var(--p)*2) var(--p) 0 0 var(--c),
+  var(--p) calc(var(--p)*2) 0 0 var(--c),
+  calc(var(--p)*3) calc(var(--p)*2) 0 0 var(--c); }
+
+/* A downturned mouth. */
+.gi-sulk  { box-shadow:
+  0 0 0 0 var(--c), calc(var(--p)*3) 0 0 0 var(--c),
+  var(--p) var(--p) 0 0 var(--c), calc(var(--p)*2) var(--p) 0 0 var(--c); }
+
+/* A falling tear. */
+.gi-cry   { box-shadow:
+  0 0 0 0 var(--c), calc(var(--p)*3) 0 0 0 var(--c),
+  var(--p) var(--p) 0 0 var(--c), calc(var(--p)*2) var(--p) 0 0 var(--c),
+  var(--p) calc(var(--p)*2) 0 0 var(--c),
+  var(--p) calc(var(--p)*3) 0 0 var(--c); }
+
+/* Zzz. */
+.gi-sleep { box-shadow:
+  0 0 0 0 var(--c), var(--p) 0 0 0 var(--c), calc(var(--p)*2) 0 0 0 var(--c),
+  var(--p) var(--p) 0 0 var(--c),
+  0 calc(var(--p)*2) 0 0 var(--c), var(--p) calc(var(--p)*2) 0 0 var(--c),
+  calc(var(--p)*2) calc(var(--p)*2) 0 0 var(--c); }
+
+/* Two shapes leaning together. */
+.gi-hug   { box-shadow:
+  0 0 0 0 var(--c), calc(var(--p)*3) 0 0 0 var(--c),
+  0 var(--p) 0 0 var(--c), var(--p) var(--p) 0 0 var(--c),
+  calc(var(--p)*2) var(--p) 0 0 var(--c), calc(var(--p)*3) var(--p) 0 0 var(--c),
+  var(--p) calc(var(--p)*2) 0 0 var(--c), calc(var(--p)*2) calc(var(--p)*2) 0 0 var(--c); }
+
+/* A figure mid-step. */
+.gi-dance { box-shadow:
+  var(--p) 0 0 0 var(--c),
+  0 var(--p) 0 0 var(--c), var(--p) var(--p) 0 0 var(--c), calc(var(--p)*2) var(--p) 0 0 var(--c),
+  var(--p) calc(var(--p)*2) 0 0 var(--c),
+  0 calc(var(--p)*3) 0 0 var(--c), calc(var(--p)*2) calc(var(--p)*3) 0 0 var(--c); }
+
+/* Two open palms up. */
+.gi-five  { box-shadow:
+  0 0 0 0 var(--c), calc(var(--p)*2) 0 0 0 var(--c),
+  0 var(--p) 0 0 var(--c), var(--p) var(--p) 0 0 var(--c), calc(var(--p)*2) var(--p) 0 0 var(--c),
+  0 calc(var(--p)*2) 0 0 var(--c), calc(var(--p)*2) calc(var(--p)*2) 0 0 var(--c),
+  calc(var(--p)*-1) calc(var(--p)*-1) 0 0 var(--c),
+  calc(var(--p)*3) calc(var(--p)*-1) 0 0 var(--c); }
+
+/* Gesture buttons: pixel glyph + label, sized for a thumb. */
+.gest {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--p, 3px) * 3);
+  background: transparent;
+  color: var(--paper);
+  border: 1px solid var(--edge);
+  padding: 0.6rem 0.85rem;
+}
+.gest:hover { background: var(--surface-hi); border-color: var(--muted); }
+.gest .gi { color: var(--blend); }
+
+/* --- mascot picker ----------------------------------------------------- */
+.picker { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.picker > * { flex: 1 1 auto; }
+.picker label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.picker label:has(input:checked) { border-color: var(--blend); background: var(--surface-hi); }
+.picker input { width: auto; }
+.preview-stage {
+  position: relative;
+  height: 120px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--bark);
+  overflow: hidden;
 }

@@ -108,7 +108,8 @@ class RoomConsumer(AsyncWebsocketConsumer):
             "complete": self.couple.is_complete(),
             "invite_code": self.couple.invite_code,
             "members": [
-                {"id": u.pk, "name": u.short_name, "mascot": u.mascot_skin, "ink": u.ink}
+                {"id": u.pk, "name": u.short_name, "mascot": u.mascot_skin,
+                 "style": u.mascot_style, "ink": u.ink}
                 for u in self.couple.members()
             ],
             "messages": [m.serialize() for m in reversed(messages)],

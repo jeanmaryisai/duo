@@ -341,14 +341,55 @@ const GESTURES = {
 
 /* --- the mascot -------------------------------------------------------- */
 
+/* Accessories.
+
+   A second axis on top of the species, so a mascot can be made to look like
+   its player rather than just "the cat". Each entry is a list of
+   [x, y, colorKey] in sprite space — the head sits around y=2..7 — so a new
+   one is a few rows of data, not new code. '@' is the player's own ink.
+*/
+const ACCESSORIES = {
+  neutral: [],
+  bow: [
+    [4, 1, '@'], [5, 1, '@'], [7, 1, '@'], [8, 1, '@'],
+    [5, 2, '@'], [6, 2, 'k'], [7, 2, '@'],
+  ],
+  flower: [
+    [4, 0, '@'], [3, 1, '@'], [5, 1, '@'], [4, 2, 'y'],
+  ],
+  cap: [
+    [4, 1, '@'], [5, 1, '@'], [6, 1, '@'], [7, 1, '@'], [8, 1, '@'],
+    [3, 2, '@'], [4, 2, '@'], [5, 2, '@'], [6, 2, '@'], [7, 2, '@'], [8, 2, '@'],
+    [9, 2, 'k'], [10, 2, 'k'],
+  ],
+  glasses: [
+    [4, 5, 'k'], [5, 5, 'w'], [6, 5, 'k'], [7, 5, 'w'], [8, 5, 'k'],
+  ],
+  crown: [
+    [4, 1, 'y'], [6, 1, 'y'], [8, 1, 'y'],
+    [4, 2, 'y'], [5, 2, 'y'], [6, 2, 'y'], [7, 2, 'y'], [8, 2, 'y'],
+  ],
+};
+
+const ACCESSORY_KEYS = Object.keys(ACCESSORIES);
+
 export class Mascot {
-  constructor({ root, skin = 'cat', ink = '#f0426b', mirrored = false }) {
+  constructor({ root, skin = 'cat', style = 'neutral', ink = '#f0426b', mirrored = false }) {
     this.skin = resolveSkin(skin);
     this.ink = resolveInk(ink);
     this.mirrored = mirrored;
+    this.accessory = ACCESSORIES[style] ? style : 'neutral';
 
-    // The colour lookup: the character palette plus the two ink-driven slots.
-    this.colors = { ...this.skin.palette, '@': this.ink, c: rgba(this.ink, 0.45) };
+    // The colour lookup: the character palette, the two ink-driven slots, and
+    // the fixed colours accessories draw with.
+    this.colors = {
+      ...this.skin.palette,
+      '@': this.ink,
+      c: rgba(this.ink, 0.45),
+      k: '#1b2b22',   // outline / dark
+      w: '#f2ede0',   // lens / highlight
+      y: '#f2c94c',   // gold
+    };
 
     // Element + visible canvas (fills the .mascot box, kept crisp).
     this.el = document.createElement('div');
@@ -462,6 +503,12 @@ export class Mascot {
     for (const [x, y, color] of this.basePixels) { s.fillStyle = color; s.fillRect(x, y, 1, 1); }
     drawArms(s, this.skin, this.colors, pose.arm);
     drawFace(s, this.skin, this.colors, pose.expr);
+    // On top of the head, and it moves with the body because it is part of the
+    // sprite rather than a floating overlay.
+    for (const [ax, ay, key] of ACCESSORIES[this.accessory]) {
+      const color = this.colors[key];
+      if (color) { s.fillStyle = color; s.fillRect(ax, ay, 1, 1); }
+    }
 
     // 2. Clear the visible canvas and lay down a ground shadow that shrinks
     //    as the sprite lifts off (dy < 0).
@@ -495,4 +542,4 @@ export class Mascot {
 
 // Re-exported so a settings/preview screen can list the roster without
 // reaching into the data module.
-export { SKIN_KEYS, SKIN_LABELS };
+export { SKIN_KEYS, SKIN_LABELS, ACCESSORY_KEYS };
