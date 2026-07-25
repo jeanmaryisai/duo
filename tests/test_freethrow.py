@@ -32,22 +32,22 @@ class FakeCouple:
         return next(u for u in self._users if u.pk != user.pk)
 
 
-def make_match(shots=2, wind=0, walk_back=False):
+def make_match(shots=2, tunnels=0, walk_back=False):
     a, b = FakeUser(1), FakeUser(2)
     match = types.SimpleNamespace(
         couple=FakeCouple([a, b]), created_by_id=1, pk=7,
-        config={"shots": shots, "wind": wind, "walk_back": walk_back}, state={},
+        config={"shots": shots, "tunnels": tunnels, "walk_back": walk_back}, state={},
     )
     engine = FreeThrowEngine()
     match.state = engine.initial_state(match)
     return engine, match, a, b
 
 
-def find_make(distance, wind=0.0):
+def find_make(distance, conditions=None):
     """A coarse sweep for an angle/power that scores at this distance."""
-    conditions = physics.Conditions(distance=distance, wind=wind)
+    conditions = conditions or physics.Conditions(distance=distance)
     for angle in range(25, 80):
-        for power in range(30, 101, 2):
+        for power in range(20, 101, 2):
             result = physics.shoot(angle, power / 100, conditions)
             if result["made"]:
                 return angle, power / 100
@@ -64,8 +64,7 @@ def test_every_distance_can_actually_be_scored(distance):
 
 def _x_at_rim(result):
     """Where the ball is when it comes back *down* to ring height — the moment
-    that decides a shot. Measuring on the way up would be measuring before the
-    wind has had any time to act."""
+    that decides a shot."""
     frames = result["frames"]
     for (_, y0), (x1, y1) in zip(frames, frames[1:]):
         if y0 <= physics.RIM_Y < y1:
@@ -73,20 +72,53 @@ def _x_at_rim(result):
     return None
 
 
-def test_wind_pushes_the_ball_off_line():
-    """Wind has to matter, or announcing it before the shot is theatre.
+def _band(dx, power=1.0, y=None, h=120.0):
+    return physics.Conditions(tunnels=(
+        physics.Tunnel(y=y if y is not None else physics.RIM_Y, h=h, dx=dx, dy=0.0, power=power),
+    ))
+
+
+def test_a_tunnel_pushes_the_ball_the_way_its_arrows_point():
+    """The air has to matter, or drawing it is theatre.
 
     Measured as displacement rather than as "this shot now misses": a rim can
     still bank a badly blown ball in, and that is the physics working, not a
     reason to fail.
     """
-    calm = physics.shoot(52, 0.8, physics.Conditions())
-    with_wind = physics.shoot(52, 0.8, physics.Conditions(wind=140))
-    against = physics.shoot(52, 0.8, physics.Conditions(wind=-140))
+    # A shot that actually comes back down to ring height inside the court, in
+    # air gentle enough not to blow it clean off the far edge.
+    calm = physics.shoot(60, 0.5, physics.Conditions())
+    downwind = physics.shoot(60, 0.5, _band(1.0, power=0.6))
+    upwind = physics.shoot(60, 0.5, _band(-1.0, power=0.6))
 
-    assert _x_at_rim(with_wind) > _x_at_rim(calm) > _x_at_rim(against)
+    assert _x_at_rim(downwind) > _x_at_rim(calm) > _x_at_rim(upwind)
     # And the shove is big enough to matter next to a ring you must hit within.
-    assert _x_at_rim(with_wind) - _x_at_rim(against) > physics.RIM_HALF
+    assert _x_at_rim(downwind) - _x_at_rim(upwind) > physics.RIM_HALF
+
+
+def test_air_only_pushes_inside_its_own_band():
+    """The whole point of a tunnel over a global wind: fly around it and it does
+    nothing at all. That locality is the entire design — a band you can dodge is
+    a band worth drawing."""
+    calm = physics.shoot(60, 0.5, physics.Conditions())
+    # Placed just above the top of this shot's arc, so the ball never enters it.
+    apex = min(point[1] for point in calm["frames"])
+    missed = physics.shoot(60, 0.5, _band(1.0, y=apex - 80, h=40.0))
+
+    assert missed["frames"] == calm["frames"]
+    assert missed["blown"] is False
+    assert calm["blown"] is False
+
+
+def test_a_shot_reports_whether_the_air_touched_it():
+    blown = physics.shoot(60, 0.5, _band(1.0))
+    assert blown["blown"] is True
+
+
+def test_a_shot_carries_the_tunnels_it_was_taken_in():
+    """The replay is drawn from this, so it has to describe its own weather."""
+    result = physics.shoot(60, 0.5, _band(-1.0, power=0.6))
+    assert result["tunnels"] == [{"y": physics.RIM_Y, "h": 120.0, "dx": -1.0, "dy": 0.0, "power": 0.6}]
 
 
 def test_a_shot_always_comes_back_with_a_path_to_draw():
@@ -118,11 +150,36 @@ def test_a_swish_needs_clean_net():
 
 
 def test_conditions_are_reproducible_and_shared():
-    """Both browsers and any replay must agree on what the wind was."""
-    a = physics.conditions_for(seed=42, index=3, wind_max=100)
-    b = physics.conditions_for(seed=42, index=3, wind_max=100)
-    assert (a.distance, a.wind) == (b.distance, b.wind)
-    assert physics.conditions_for(seed=42, index=4, wind_max=100).wind != a.wind
+    """Both browsers and any replay must agree on where the air was."""
+    a = physics.conditions_for(seed=42, index=3, tunnels=2)
+    b = physics.conditions_for(seed=42, index=3, tunnels=2)
+    assert a.distance == b.distance
+    assert [t.as_dict() for t in a.tunnels] == [t.as_dict() for t in b.tunnels]
+
+    other = physics.conditions_for(seed=42, index=4, tunnels=2)
+    assert [t.as_dict() for t in other.tunnels] != [t.as_dict() for t in a.tunnels]
+
+
+def test_the_number_of_tunnels_is_the_number_asked_for():
+    for count in (0, 1, 2, 3):
+        assert len(physics.conditions_for(seed=3, index=0, tunnels=count).tunnels) == count
+
+
+def test_tunnels_sit_in_the_air_not_on_the_floor():
+    """A band across the floor would be scenery: the ball is already down."""
+    for index in range(30):
+        for tunnel in physics.conditions_for(seed=9, index=index, tunnels=3).tunnels:
+            assert tunnel.y + tunnel.h / 2 < physics.FLOOR_Y
+            assert tunnel.y - tunnel.h / 2 > 0
+
+
+def test_a_court_with_air_is_still_scorable():
+    """Two tunnels must make a shot harder, never impossible."""
+    for index in range(6):
+        conditions = physics.conditions_for(seed=5, index=index, tunnels=2,
+                                            distances=physics.DISTANCES)
+        assert find_make(conditions.distance, conditions) is not None, \
+            f"shot {index} cannot be scored at all"
 
 
 def test_the_hoop_walks_back_in_pairs_so_both_shoot_the_same_distance():
@@ -173,7 +230,7 @@ def test_the_trajectory_stays_out_of_the_permanent_ledger():
 
 
 def test_both_partners_see_the_same_upcoming_conditions():
-    engine, match, a, b = make_match(wind=100)
+    engine, match, a, b = make_match(tunnels=2)
     assert engine.public_state(match, a)["next"] == engine.public_state(match, b)["next"]
 
 

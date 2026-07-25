@@ -2,29 +2,37 @@
 {% load static %}
 {% block title %}Disques · Duo{% endblock %}
 {% block content %}
-  <section class="stack" data-dc-root>
+  {% comment %}
+  Deliberately spare above the board: the table is tall, your own discs are at
+  the very bottom of it, and every line of chrome here pushes them off screen.
+  The rules live in a fold-out instead of three permanent paragraphs.
+  {% endcomment %}
+  <section class="stack" style="--step:.55rem" data-dc-root>
     <div class="row">
       <h2 style="margin:0">Disques</h2>
       <span class="turn" data-dc="turn">…</span>
       <span class="pill mono" data-dc="readout"></span>
+      <span class="muted" data-dc="hint"></span>
     </div>
-
-    <p class="muted" style="max-width:64ch">
-      Ton camp est en bas. Envoie <strong>tous</strong> tes disques de l'autre côté du mur —
-      il n'y a qu'une ouverture, au centre. À chaque tour tu peux tirer un de tes
-      disques <em>ou</em> un des siens : renvoyer les siens hors de ton camp, c'est
-      souvent le meilleur coup.
-    </p>
 
     <div class="table">
       <canvas data-dc="board"></canvas>
     </div>
 
-    <div class="row">
-      <span class="muted" data-dc="hint"></span>
-    </div>
-
     <div class="scoreboard" data-dc="score"></div>
+
+    <details class="card card--shared">
+      <summary>Comment on joue</summary>
+      <p class="muted" style="margin:.4rem 0 0">
+        Ton camp est en bas. Envoie <strong>tous</strong> tes disques de l'autre côté du mur —
+        il n'y a qu'une ouverture, au centre. Touche un disque pour le choisir, puis tire
+        vers l'arrière et lâche, comme une fronde.
+      </p>
+      <p class="muted" style="margin:.4rem 0 0">
+        À chaque tour tu peux tirer un de tes disques <em>ou un des siens</em> :
+        renvoyer les siens hors de ton camp est souvent le meilleur coup.
+      </p>
+    </details>
   </section>
 
   {% include "partials/chat.html" %}

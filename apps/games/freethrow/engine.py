@@ -42,7 +42,7 @@ class FreeThrowEngine(BaseEngine):
         return physics.conditions_for(
             seed=match.pk or 0,
             index=index,
-            wind_max=float(match.config.get("wind", 0)),
+            tunnels=int(match.config.get("tunnels", 0)),
             distances=self._distances(match),
         )
 
@@ -105,13 +105,21 @@ class FreeThrowEngine(BaseEngine):
             "per_player": per_player,
             "index": match.state["index"],
             "last": match.state["last"],
-            "next": {"distance": conditions.distance, "wind": conditions.wind},
+            # The tunnels ride along so the court can be drawn *before* the
+            # shot: the whole point of replacing the old invisible wind is that
+            # you can see what the air is doing while you aim.
+            "next": {
+                "distance": conditions.distance,
+                "hoop_x": conditions.hoop_x,
+                "tunnels": [t.as_dict() for t in conditions.tunnels],
+            },
             "court": {
                 "w": physics.COURT_W, "h": physics.COURT_H,
                 "floor": physics.FLOOR_Y, "ball": physics.BALL_R,
                 "shoot_x": physics.SHOOT_X, "shoot_y": physics.SHOOT_Y,
                 "rim_y": physics.RIM_Y, "rim_half": physics.RIM_HALF,
                 "board_top": physics.BOARD_TOP, "board_offset": physics.BOARD_OFFSET,
+                "rim_r": physics.RIM_R,
             },
         }
 

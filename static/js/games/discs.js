@@ -31,7 +31,12 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   let selected = null;                   // disc id being aimed
   const sling = { dragging: false, dx: 0, dy: 0 };
+  // Clock-driven, not frame-counted: a browser pauses requestAnimationFrame in
+  // a hidden tab, and a counted replay would sit frozen forever — leaving the
+  // board showing a half-finished shot with no way to take the next one.
+  const FRAME_MS = 1000 / 30;   // the board is sampled at 30 frames a second
   let replay = null;
+  let replayStart = 0;
   let replayAt = 0;
   let banner = '';
 
@@ -61,10 +66,20 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
 
   const view = (x, y) => (flipped() ? { x: geom.w - x, y: geom.h - y } : { x, y });
 
+  const discById = (id) => current.state.discs.find((d) => d.id === id);
+
+  /** The nearest disc within a thumb's reach, not the one exactly under the
+   *  pointer: the table can render small, and a 19-unit disc is then a target
+   *  a few pixels across. */
   function discAt(point) {
-    return current.state.discs.find(
-      (d) => Math.hypot(d.x - point.x, d.y - point.y) <= geom.disc_r + 8,
-    );
+    const reach = geom.disc_r * 2.4;
+    let best = null;
+    let bestDist = Infinity;
+    current.state.discs.forEach((d) => {
+      const dist = Math.hypot(d.x - point.x, d.y - point.y);
+      if (dist < bestDist && dist <= reach) { best = d; bestDist = dist; }
+    });
+    return best;
   }
 
   /* --- the sling -------------------------------------------------------- */
@@ -73,18 +88,23 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
     if (!myTurn()) return;
     const point = toWorld(event);
     const disc = discAt(point);
-    if (!disc) return;
+    // Press on a disc to pick it up; press anywhere else to keep pulling the
+    // one you already chose. Requiring every drag to *start* on the disc made
+    // the game unplayable at small sizes.
+    if (disc) selected = disc.id;
+    else if (selected == null) return;
     event.preventDefault();
     canvas.setPointerCapture(event.pointerId);
-    selected = disc.id;
     sling.dragging = true;
-    sling.dx = sling.dy = 0;
+    sling.dx = point.x - discById(selected).x;
+    sling.dy = point.y - discById(selected).y;
+    paintReadout();
   });
 
   canvas.addEventListener('pointermove', (event) => {
     if (!sling.dragging) return;
     const point = toWorld(event);
-    const disc = current.state.discs.find((d) => d.id === selected);
+    const disc = discById(selected);
     if (!disc) return;
     sling.dx = point.x - disc.x;
     sling.dy = point.y - disc.y;
@@ -95,7 +115,9 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
     if (!sling.dragging) return;
     sling.dragging = false;
     const pull = Math.hypot(sling.dx, sling.dy);
-    if (pull < 14 || selected == null) { selected = null; return; }
+    // A tap is not a shot: it selects the disc and leaves it selected, so the
+    // next drag can start anywhere.
+    if (pull < 14 || selected == null) { sling.dx = sling.dy = 0; paintReadout(); return; }
     // A sling fires *away* from the pull, like every slingshot ever.
     const angle = Math.atan2(-sling.dy, -sling.dx);
     const power = Math.min(1, pull / (geom.h * 0.30));
@@ -111,9 +133,11 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
 
   function paintReadout() {
     const pull = Math.hypot(sling.dx, sling.dy);
-    els.readout.textContent = sling.dragging
-      ? `${Math.round(Math.min(1, pull / (geom.h * 0.30)) * 100)} %`
-      : '';
+    if (sling.dragging && pull >= 14) {
+      els.readout.textContent = `${Math.round(Math.min(1, pull / (geom.h * 0.30)) * 100)} %`;
+    } else {
+      els.readout.textContent = selected == null ? '' : 'disque choisi';
+    }
   }
 
   /* --- drawing ---------------------------------------------------------- */
@@ -191,7 +215,7 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
     }
   }
 
-  function frame() {
+  function frame(now) {
     requestAnimationFrame(frame);
     const scale = canvas.width / geom.w;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
@@ -199,12 +223,12 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
     drawBoard();
 
     if (replay) {
+      replayAt = Math.floor((now - replayStart) / FRAME_MS);
       const row = replay.frames[Math.min(replayAt, replay.frames.length - 1)];
       replay.order.forEach((id, index) => {
         const owner = replay.owners[id];
         drawDisc(row[index * 2], row[index * 2 + 1], owner, id === replay.disc);
       });
-      replayAt += 1;
       if (replayAt >= replay.frames.length + 6) replay = null;
     } else {
       current.state.discs.forEach((disc) => {
@@ -257,6 +281,7 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
       const owners = {};
       state.state.discs.forEach((d) => { owners[d.id] = d.owner; });
       replay = { ...last, owners };
+      replayStart = performance.now();
       replayAt = 0;
     }
     banner = finished ? (state.state.winner === state.you ? 'GAGNÉ' : 'PERDU') : '';

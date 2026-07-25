@@ -8,6 +8,12 @@ Doing it this way instead of simulating in the browser means two things worth
 having: the two of you always see the *same* ball, and a score cannot be
 invented by a client. It is also why this game needs no realtime socket at all —
 a shot is a turn, like recording a guess.
+
+**Wind is a place, not a number.** An invisible global drift is unreadable and
+unlearnable: you cannot see it, you cannot feel it, and a miss just looks
+unfair. So the air is instead made of visible **tunnels** — bands of moving air
+drawn on the court that shove the ball while it is inside them. Now the wind is
+something you aim around, and a shot that curls through one is a shot you meant.
 """
 from __future__ import annotations
 
@@ -21,24 +27,24 @@ from dataclasses import dataclass
 # else below is a real measurement converted at that rate, because a court built
 # to made-up proportions is a court where no shot can physically go in — the
 # ball has to be *descending* by the time it reaches the ring.
-COURT_W = 900.0
-COURT_H = 520.0
-FLOOR_Y = 470.0
+COURT_W = 1000.0
+COURT_H = 560.0
+FLOOR_Y = 500.0
 BALL_R = 11.0                # ~24 cm ball
 
-SHOOT_X = 90.0
+SHOOT_X = 110.0
 SHOOT_Y = FLOOR_Y - 176.0    # release at ~2.0 m
 
-RIM_Y = 205.0                # ring at 3.05 m
+RIM_Y = 235.0                # ring at 3.05 m
 RIM_HALF = 26.0              # half the ring width, a touch generous
 RIM_R = 5.0                  # the rim tube, as a circle to bounce off
-BOARD_TOP = 80.0
+BOARD_TOP = 110.0
 BOARD_OFFSET = 40.0          # backboard sits this far behind the ring centre
 
 GRAVITY = 1400.0
 DRAG = 0.12
-MIN_SPEED = 560.0
-MAX_SPEED = 1220.0
+MIN_SPEED = 850.0
+MAX_SPEED = 1650.0
 RIM_BOUNCE = 0.55
 BOARD_BOUNCE = 0.5
 
@@ -46,10 +52,39 @@ STEP = 1 / 180                # physics step
 FRAME_EVERY = 3               # …and every third one is sent to the client
 MAX_TIME = 6.0
 
-#: Distances the hoop can stand at, in the same 87-units-per-metre scale: the
-#: free-throw line at 4.6 m, then three steps back to roughly three-point range.
-#: A free throw is always the same distance; the contest mode walks back.
-DISTANCES = (400.0, 460.0, 520.0, 580.0)
+#: How far the hoop stands from the shooter. The basket lives on the **right**
+#: of the court, so these are measured to end near the right-hand edge.
+DISTANCES = (620.0, 680.0, 740.0, 800.0)
+
+#: A tunnel's push, in world units per second squared, at full strength.
+TUNNEL_PUSH = 900.0
+
+
+@dataclass
+class Tunnel:
+    """A band of moving air, drawn on the court and felt only inside it.
+
+    Horizontal band: `y` is its centre, `h` its height, and it spans the whole
+    court. `dx`/`dy` are unit directions; `power` scales them.
+    """
+
+    y: float
+    h: float
+    dx: float
+    dy: float
+    power: float = 1.0
+
+    def contains(self, y: float) -> bool:
+        return abs(y - self.y) <= self.h / 2
+
+    def accel(self) -> tuple[float, float]:
+        return (self.dx * TUNNEL_PUSH * self.power,
+                self.dy * TUNNEL_PUSH * self.power)
+
+    def as_dict(self) -> dict:
+        return {"y": round(self.y, 1), "h": round(self.h, 1),
+                "dx": round(self.dx, 2), "dy": round(self.dy, 2),
+                "power": round(self.power, 2)}
 
 
 @dataclass
@@ -58,26 +93,49 @@ class Conditions:
     server-side and shown before they shoot, so a miss is never a surprise."""
 
     distance: float = DISTANCES[0]
-    wind: float = 0.0            # horizontal acceleration, world units/s²
+    tunnels: tuple[Tunnel, ...] = ()
 
     @property
     def hoop_x(self) -> float:
         return SHOOT_X + self.distance
 
 
-def conditions_for(seed: int, index: int, *, wind_max: float = 0.0,
+def _tunnels_for(rng: random.Random, count: int) -> tuple[Tunnel, ...]:
+    """Bands stacked between the release height and the top of the arc, so a
+    shot has to pass through them rather than lob over."""
+    if count <= 0:
+        return ()
+    lanes = [
+        (SHOOT_Y - 40.0, 90.0),      # just above head height
+        (RIM_Y + 10.0, 80.0),        # level with the ring
+        (BOARD_TOP + 20.0, 80.0),    # up where a high arc lives
+    ]
+    rng.shuffle(lanes)
+    tunnels = []
+    for y, h in lanes[:count]:
+        # Mostly sideways: a tunnel that only lifted would be a trampoline.
+        angle = rng.choice((0.0, math.pi)) + rng.uniform(-0.5, 0.5)
+        tunnels.append(Tunnel(
+            y=y, h=h,
+            dx=round(math.cos(angle), 3),
+            dy=round(math.sin(angle), 3),
+            power=round(rng.uniform(0.45, 1.0), 2),
+        ))
+    return tuple(tunnels)
+
+
+def conditions_for(seed: int, index: int, *, tunnels: int = 0,
                    distances=(DISTANCES[0],)) -> Conditions:
     """Deterministic conditions for shot number `index` of a match.
 
     Derived from the match seed so both browsers, and any later replay, agree on
-    what the wind was — and so a test can reproduce a specific shot.
+    where the tunnels were — and so a test can reproduce a specific shot.
     """
     # A string seed, not a tuple: `random.Random` only accepts None/int/float/
     # str/bytes, and it is the pair that has to be unique, not either half.
     rng = random.Random(f"{seed}:{index}")
     distance = distances[min(index // 2, len(distances) - 1)]
-    wind = rng.uniform(-wind_max, wind_max) if wind_max else 0.0
-    return Conditions(distance=distance, wind=round(wind, 1))
+    return Conditions(distance=distance, tunnels=_tunnels_for(rng, tunnels))
 
 
 def clamp(value, low, high):
@@ -104,6 +162,7 @@ def shoot(angle_deg: float, power: float, conditions: Conditions) -> dict:
     made = False
     touched_rim = False
     touched_board = False
+    blown = False
     time = 0.0
     steps = 0
     board_x = conditions.hoop_x + BOARD_OFFSET
@@ -112,8 +171,17 @@ def shoot(angle_deg: float, power: float, conditions: Conditions) -> dict:
         prev_y = y
         prev_x = x
 
-        vx += (conditions.wind - vx * DRAG) * STEP
-        vy += GRAVITY * STEP
+        # --- the air ------------------------------------------------------
+        ax, ay = 0.0, GRAVITY
+        for tunnel in conditions.tunnels:
+            if tunnel.contains(y):
+                tax, tay = tunnel.accel()
+                ax += tax
+                ay += tay
+                blown = True
+
+        vx += (ax - vx * DRAG) * STEP
+        vy += ay * STEP
         x += vx * STEP
         y += vy * STEP
         time += STEP
@@ -162,9 +230,10 @@ def shoot(angle_deg: float, power: float, conditions: Conditions) -> dict:
         "swish": made and not touched_rim and not touched_board,
         "rim": touched_rim,
         "board": touched_board,
+        "blown": blown,
         "frames": frames,
         "angle": round(float(angle_deg), 1),
         "power": round(float(power), 3),
-        "wind": conditions.wind,
         "distance": conditions.distance,
+        "tunnels": [t.as_dict() for t in conditions.tunnels],
     }

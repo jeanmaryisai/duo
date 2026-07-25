@@ -364,21 +364,29 @@ input.worded {
   image-rendering: pixelated;
   cursor: crosshair;
 }
-/* --- the court (Lancer franc) ------------------------------------------- */
+/* --- the court (Lancer franc) -------------------------------------------
+   Capped by height as well as width: the ball is released near the bottom of
+   the court and you drag upward from it, so the whole thing has to be on
+   screen — the same lesson the disc table taught. */
 .court {
-  width: 100%;
-  aspect-ratio: 900 / 520;
+  width: min(100%, calc(72dvh * 1000 / 560));
+  margin-inline: auto;
+  aspect-ratio: 1000 / 560;
   background: var(--bark);
   border: 1px solid var(--edge);
   border-radius: var(--radius);
   overflow: hidden;
 }
 .court canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
-/* --- the table (Disques) — portrait, so it fits a phone held upright ----- */
+/* --- the table (Disques) — portrait, so it fits a phone held upright -----
+   Sized by HEIGHT first, not width. The board is 2:3 and your own discs sit at
+   the very bottom of it: sized by width it ran past the fold, and you could not
+   see — let alone drag — a single one of your own pieces. Whatever else
+   changes, the whole table has to be on screen at once. */
 .table {
-  width: min(100%, 420px);
-  margin-inline: auto;
+  height: min(72dvh, calc((100vw - 3rem) * 1.5));
   aspect-ratio: 600 / 900;
+  margin-inline: auto;
   background: var(--bark);
   border: 1px solid var(--edge);
   border-radius: var(--radius);

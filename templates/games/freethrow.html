@@ -10,12 +10,6 @@
       <span class="pill mono" data-ft="readout"></span>
     </div>
 
-    <p class="muted" style="max-width:64ch">
-      Glisse depuis le ballon : la direction donne l'angle, la longueur donne la
-      force. Le serveur fait voler le ballon — vous voyez tous les deux exactement
-      le même tir.
-    </p>
-
     <div class="court">
       <canvas data-ft="court"></canvas>
     </div>
@@ -25,6 +19,20 @@
     </div>
 
     <div class="scoreboard" data-ft="board"></div>
+
+    <details class="card card--shared">
+      <summary>Comment on joue</summary>
+      <p class="muted" style="margin:.4rem 0 0">
+        Glisse depuis le ballon : la direction donne l'angle, la longueur donne la
+        force. Le serveur fait voler le ballon — vous voyez tous les deux exactement
+        le même tir, et le verdict n'arrive qu'une fois le ballon retombé.
+      </p>
+      <p class="muted" style="margin:.4rem 0 0">
+        Les bandes bleues sont des <strong>couloirs d'air</strong> : le ballon n'est
+        poussé que pendant qu'il les traverse. Les chevrons montrent le sens, leur
+        vitesse montre la force. Passe au-dessus, en dessous, ou sers-t'en.
+      </p>
+    </details>
   </section>
 
   {% include "partials/chat.html" %}

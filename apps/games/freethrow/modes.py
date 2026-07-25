@@ -1,30 +1,36 @@
-"""Modes turn three knobs: how many balls, how much wind, and whether the
-hoop walks backwards."""
+"""Modes turn three knobs: how many balls, how many wind tunnels, and whether
+the hoop walks backwards."""
 from apps.games.core.registry import GameMode
 
 MODES = (
     GameMode(
         slug="franc",
         label="Lancer franc",
-        description="Cinq ballons chacun, même distance, aucun vent. Que de la régularité.",
-        config={"shots": 5, "wind": 0, "walk_back": False},
+        description="Cinq ballons chacun, même distance, air calme. Que de la régularité.",
+        config={"shots": 5, "tunnels": 0, "walk_back": False},
     ),
     GameMode(
-        slug="vent",
-        label="Dans le vent",
-        description="Même distance, mais une rafale différente à chaque ballon. Elle est affichée avant.",
-        config={"shots": 5, "wind": 110, "walk_back": False},
+        slug="souffle",
+        label="Le souffle",
+        description="Un couloir d'air en travers du terrain. Tu le vois : passe au-dessus, ou sers-t'en.",
+        config={"shots": 5, "tunnels": 1, "walk_back": False},
+    ),
+    GameMode(
+        slug="tempete",
+        label="Tempête",
+        description="Deux couloirs d'air, à des hauteurs différentes. Il faut vraiment viser entre.",
+        config={"shots": 6, "tunnels": 2, "walk_back": False},
     ),
     GameMode(
         slug="concours",
         label="Concours",
-        description="Huit ballons : le panier recule tous les deux tirs, et il y a du vent.",
-        config={"shots": 8, "wind": 70, "walk_back": True},
+        description="Huit ballons : le panier recule tous les deux tirs, et l'air s'en mêle.",
+        config={"shots": 8, "tunnels": 1, "walk_back": True},
     ),
     GameMode(
         slug="dix",
         label="Série de dix",
-        description="Dix ballons chacun, sans vent. La partie longue, celle où on craque.",
-        config={"shots": 10, "wind": 0, "walk_back": False},
+        description="Dix ballons chacun, air calme. La partie longue, celle où on craque.",
+        config={"shots": 10, "tunnels": 0, "walk_back": False},
     ),
 )
