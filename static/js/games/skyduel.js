@@ -5,13 +5,14 @@
    strobes. Everything is drawn on a pixel grid with smoothing off: chunky
    sprites, hard edges, no anti-aliased gradients.
 
-   Controls are deliberately different per device, because the two of you are
-   usually on phones:
-     · touch  — a thumb stick you *point where you want to fly* (the client
-                works out the turn direction from your plane's heading) plus a
-                fire button under the other thumb.
-     · keys   — arrows/WASD to turn, up to thrust, space to fire.
+   Controls are twin-stick on both devices, so neither one is the worse one to
+   play on:
+     · touch  — left stick flies (point where you want to go), right stick aims
+                and fires. Landscape, ideally full screen.
+     · keys   — arrows/WASD to fly, the mouse aims, click or space fires.
 */
+import { isTouchDevice, mountStick } from '../joystick.js';
+
 const W = 1600;
 const H = 900;
 // Verger inks, in step with duo.css: raspberry then leaf.
@@ -21,17 +22,23 @@ const STAR = '#8fae97';
 const SPARK = '#f2c94c';
 const ROCK = '#2c4636';
 const ROCK_HI = '#3d6049';
+const SLAB = '#243a2c';
+const SLAB_HI = '#436b51';
 const PX = 4; // world units per drawn "pixel" — keeps art on a coarse grid
 
 const BOON_COLOR = '#f2c94c';
 const CURSE_COLOR = '#b06cf0';
+const MYSTERY_COLOR = '#9ad7ff';
+const CURSE_KEYS = ['reverse', 'slow', 'jam', 'heavy', 'leak', 'smoke'];
 const GLYPH = {
   shield: 'S', rapid: 'R', spread: 'W', boost: '>', heal: '+',
-  reverse: '~', slow: 'Z', jam: 'X',
+  reverse: '~', slow: 'Z', jam: 'X', heavy: '#', leak: '%', smoke: '&',
 };
 const LABEL = {
   shield: 'Bouclier', rapid: 'Tir rapide', spread: 'Triple tir', boost: 'Turbo',
-  heal: 'Réparation', reverse: 'Commandes inversées', slow: 'Moteur lourd', jam: 'Canon enrayé',
+  heal: 'Réparation', reverse: 'Commandes inversées', slow: 'Moteur lourd',
+  jam: 'Canon enrayé', heavy: 'Gouvernes lourdes', leak: 'Fuite de carburant',
+  smoke: 'Cockpit enfumé',
 };
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -42,6 +49,11 @@ const lerpWrap = (a, b, t, size) => {
   if (d < -size / 2) d += size;
   return (a + d * t + size) % size;
 };
+const wrapDelta = (d, size) => {
+  if (d > size / 2) return d - size;
+  if (d < -size / 2) return d + size;
+  return d;
+};
 const shortestArc = (from, to) => {
   let d = (to - from) % (Math.PI * 2);
   if (d > Math.PI) d -= Math.PI * 2;
@@ -50,9 +62,9 @@ const shortestArc = (from, to) => {
 };
 const snap = (v) => Math.round(v / PX) * PX;
 
-export function mountSkyDuel({ canvas, matchId, you, veil, hud, stick }) {
+export function mountSkyDuel({ canvas, matchId, you, veil, hud, pads, fullscreen, rotate }) {
   const ctx = canvas.getContext('2d');
-  const touch = matchMedia('(hover: none), (pointer: coarse)').matches;
+  const touch = isTouchDevice();
 
   /* --- overlay ---------------------------------------------------------- */
   function showVeil(title, detail) {
@@ -81,10 +93,13 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, stick }) {
   let next = null;
   let prevAt = 0;
   let nextAt = 0;
-  const input = { turn: 0, thrust: 0, firing: false };
+  //  aim is an absolute gun heading; null means "straight ahead".
+  const input = { turn: 0, thrust: 0, firing: false, aim: null };
   const keys = new Set();
   //  Touch steering: a heading to fly toward, plus how hard.
-  const aim = { active: false, angle: 0, power: 0 };
+  const fly = { active: false, angle: 0, power: 0 };
+  //  Where my plane was drawn last frame, so mouse aim has something to aim from.
+  let myView = { x: W / 2, y: H / 2 };
 
   function resize() {
     const rect = canvas.getBoundingClientRect();
@@ -94,6 +109,44 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, stick }) {
   }
   new ResizeObserver(resize).observe(canvas);
   resize();
+
+  /* --- full screen & orientation ---------------------------------------- */
+  // The sky is 16:9. On a phone held upright it would be a postage stamp, so
+  // the page asks for landscape and offers real full screen.
+  //
+  // The *document* goes full screen, not the canvas: full-screening one element
+  // hides everything else in the page, which would take the floating chat away
+  // mid-duel. `body.is-immersive` then does the getting-out-of-the-way in CSS.
+  const target = document.documentElement;
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.();
+      return;
+    }
+    const request = target.requestFullscreen || target.webkitRequestFullscreen;
+    request?.call(target).then(() => {
+      // Only Android honours this; iOS Safari ignores it and the rotate
+      // prompt below is what covers that case.
+      screen.orientation?.lock?.('landscape').catch(() => {});
+    }).catch(() => {});
+  }
+  fullscreen?.addEventListener('click', toggleFullscreen);
+  document.addEventListener('fullscreenchange', () => {
+    document.body.classList.toggle('is-immersive', Boolean(document.fullscreenElement));
+    if (fullscreen) {
+      fullscreen.textContent = document.fullscreenElement ? 'Quitter' : 'Plein écran';
+    }
+    resize();
+  });
+
+  function checkOrientation() {
+    if (!rotate) return;
+    // Portrait *and* a phone: a narrow desktop window is not asked to rotate.
+    rotate.hidden = !(touch && window.innerHeight > window.innerWidth);
+  }
+  window.addEventListener('resize', checkOrientation);
+  window.addEventListener('orientationchange', checkOrientation);
+  checkOrientation();
 
   /* --- socket ----------------------------------------------------------- */
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -146,10 +199,15 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, stick }) {
       case 'hit': burst(event.x, event.y, 10, 90, 0.4, SPARK); break;
       case 'scrape': burst(event.x, event.y, 12, 120, 0.5, ROCK_HI); break;
       case 'spark': burst(event.x, event.y, 4, 70, 0.25, STAR); break;
-      case 'shield_break': burst(event.x, event.y, 24, 170, 0.6, '#9ad7ff'); break;
+      case 'shield_break': burst(event.x, event.y, 24, 170, 0.6, MYSTERY_COLOR); break;
       case 'pickup':
         burst(event.x, event.y, 18, 150, 0.6, event.curse ? CURSE_COLOR : BOON_COLOR);
-        if (event.pid === you) flashBanner(LABEL[event.k] || event.k, event.curse);
+        if (event.pid === you) {
+          flashBanner(
+            event.mystery ? `Boîte : ${LABEL[event.k] || event.k}` : (LABEL[event.k] || event.k),
+            event.curse,
+          );
+        }
         break;
       default: break;
     }
@@ -161,10 +219,10 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, stick }) {
   function flashBanner(text, curse) {
     bannerText = text;
     bannerCurse = Boolean(curse);
-    bannerUntil = performance.now() + 1400;
+    bannerUntil = performance.now() + 1600;
   }
 
-  /* --- keyboard --------------------------------------------------------- */
+  /* --- keyboard + mouse (laptop) ---------------------------------------- */
   const KEYMAP = {
     ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
     ArrowUp: 'thrust', KeyW: 'thrust', Space: 'fire', KeyJ: 'fire',
@@ -172,7 +230,7 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, stick }) {
   const readKeys = () => {
     input.turn = (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0);
     input.thrust = keys.has('thrust') ? 1 : 0;
-    input.firing = keys.has('fire');
+    input.firing = keys.has('fire') || mouseDown;
   };
   window.addEventListener('keydown', (event) => {
     const action = KEYMAP[event.code];
@@ -188,58 +246,58 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, stick }) {
     readKeys();
   });
 
-  /* --- touch: thumb stick + fire --------------------------------------- */
-  if (stick && touch) {
-    stick.hidden = false;
-    const pad = stick.querySelector('[data-stick-pad]');
-    const knob = stick.querySelector('[data-stick-knob]');
-    const fire = stick.querySelector('[data-stick-fire]');
+  // The mouse is the laptop's right thumb stick: the guns follow the cursor,
+  // so a keyboard pilot can shoot sideways exactly like a phone pilot.
+  let mouseDown = false;
+  if (!touch) {
+    canvas.addEventListener('pointermove', (event) => {
+      const rect = canvas.getBoundingClientRect();
+      const wx = ((event.clientX - rect.left) / rect.width) * W;
+      const wy = ((event.clientY - rect.top) / rect.height) * H;
+      input.aim = Math.atan2(wrapDelta(wy - myView.y, H), wrapDelta(wx - myView.x, W));
+    });
+    canvas.addEventListener('pointerleave', () => { input.aim = null; });
+    canvas.addEventListener('pointerdown', () => { mouseDown = true; readKeys(); });
+    window.addEventListener('pointerup', () => { mouseDown = false; readKeys(); });
+  }
 
-    const place = (event) => {
-      const rect = pad.getBoundingClientRect();
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
-      const t = event.touches ? event.touches[0] : event;
-      let dx = t.clientX - cx;
-      let dy = t.clientY - cy;
-      const max = rect.width / 2;
-      const dist = Math.hypot(dx, dy);
-      if (dist > max) { dx *= max / dist; dy *= max / dist; }
-      aim.active = true;
-      aim.angle = Math.atan2(dy, dx);
-      aim.power = Math.min(1, dist / max);
-      if (knob) knob.style.transform = `translate(${dx.toFixed(0)}px, ${dy.toFixed(0)}px)`;
-    };
-    const release = () => {
-      aim.active = false;
-      aim.power = 0;
-      if (knob) knob.style.transform = 'translate(0px, 0px)';
-    };
-    pad.addEventListener('pointerdown', (e) => { pad.setPointerCapture(e.pointerId); place(e); });
-    pad.addEventListener('pointermove', (e) => { if (aim.active) place(e); });
-    pad.addEventListener('pointerup', release);
-    pad.addEventListener('pointercancel', release);
+  /* --- touch: two thumb sticks ------------------------------------------ */
+  if (pads && touch) {
+    pads.hidden = false;
+    const flyPad = pads.querySelector('[data-stick="fly"]');
+    const aimPad = pads.querySelector('[data-stick="aim"]');
 
-    const setFire = (on) => { input.firing = on; };
-    fire.addEventListener('pointerdown', () => setFire(true));
-    fire.addEventListener('pointerup', () => setFire(false));
-    fire.addEventListener('pointercancel', () => setFire(false));
-    fire.addEventListener('pointerleave', () => setFire(false));
+    mountStick({
+      pad: flyPad,
+      knob: flyPad.querySelector('[data-knob]'),
+      onChange: (s) => { fly.active = s.active; fly.angle = s.angle; fly.power = s.power; },
+    });
+
+    mountStick({
+      pad: aimPad,
+      knob: aimPad.querySelector('[data-knob]'),
+      // Pushing the aim stick at all is the trigger — there is no third thumb
+      // to press a separate fire button with.
+      onChange: (s) => {
+        input.aim = s.power > 0.25 ? s.angle : null;
+        input.firing = s.power > 0.25;
+      },
+    });
   }
 
   /** Turn the "fly this way" stick into the turn/thrust the server expects. */
-  function applyAim() {
-    if (!aim.active || !next) return;
+  function applyFly() {
+    if (!fly.active || !next) return;
     const me = next.planes.find((p) => p.id === you);
     if (!me) return;
-    const diff = shortestArc(me.a, aim.angle);
+    const diff = shortestArc(me.a, fly.angle);
     // A dead zone stops the plane wobbling when it is already on heading.
     input.turn = Math.abs(diff) < 0.12 ? 0 : Math.sign(diff);
-    input.thrust = aim.power;
+    input.thrust = fly.power;
   }
 
   setInterval(() => {
-    applyAim();
+    applyFly();
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'arena.input', payload: input }));
     }
@@ -272,7 +330,7 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, stick }) {
       fx.className = 'arena-hud__fx';
       if (plane.sh) fx.appendChild(badge('shield', false));
       Object.keys(plane.fx || {}).forEach((k) => {
-        fx.appendChild(badge(k, ['reverse', 'slow', 'jam'].includes(k)));
+        fx.appendChild(badge(k, CURSE_KEYS.includes(k)));
       });
       side.appendChild(fx);
       hud.appendChild(side);
@@ -293,7 +351,7 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, stick }) {
     ctx.translate(snap(plane.x), snap(plane.y));
     ctx.rotate(plane.a);
     if (shielded) {
-      ctx.strokeStyle = '#9ad7ff';
+      ctx.strokeStyle = MYSTERY_COLOR;
       ctx.lineWidth = PX;
       ctx.beginPath();
       ctx.arc(0, 0, 22, 0, Math.PI * 2);
@@ -310,7 +368,19 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, stick }) {
     ctx.restore();
   }
 
-  function drawWalls(walls) {
+  /** A short barrel showing where the guns point — without it, twin-stick aim
+   *  is invisible and shots look like they come out sideways by accident. */
+  function drawTurret(x, y, angle, ink) {
+    if (angle == null) return;
+    ctx.save();
+    ctx.translate(snap(x), snap(y));
+    ctx.rotate(angle);
+    ctx.fillStyle = ink;
+    ctx.fillRect(4 * PX, -PX / 2, 4 * PX, PX);
+    ctx.restore();
+  }
+
+  function drawWalls(walls, blocks) {
     (walls || []).forEach((wall) => {
       ctx.fillStyle = ROCK;
       ctx.beginPath();
@@ -320,12 +390,29 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, stick }) {
       ctx.lineWidth = PX;
       ctx.stroke();
     });
+    (blocks || []).forEach((block) => {
+      const x = snap(block.x - block.w / 2);
+      const y = snap(block.y - block.h / 2);
+      const w = snap(block.w);
+      const h = snap(block.h);
+      ctx.fillStyle = SLAB;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = SLAB_HI;
+      ctx.lineWidth = PX;
+      ctx.strokeRect(x + PX / 2, y + PX / 2, w - PX, h - PX);
+      // Rivets, so a slab reads as built rather than as a hole in the canvas.
+      ctx.fillStyle = SLAB_HI;
+      for (let ry = y + 2 * PX; ry < y + h - PX; ry += 6 * PX) {
+        ctx.fillRect(x + 2 * PX, ry, PX, PX);
+        ctx.fillRect(x + w - 3 * PX, ry, PX, PX);
+      }
+    });
   }
 
   function drawPickups(pickups, now) {
     (pickups || []).forEach((pickup) => {
-      const curse = pickup.curse;
-      const color = curse ? CURSE_COLOR : BOON_COLOR;
+      const mystery = pickup.mystery;
+      const color = mystery ? MYSTERY_COLOR : BOON_COLOR;
       // A slow bob so a pickup reads as an object, not a stain. Driven by the
       // render clock, not a CSS loop.
       const bob = Math.round(Math.sin(now / 300 + pickup.x) * PX);
@@ -336,12 +423,26 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, stick }) {
       ctx.strokeStyle = color;
       ctx.lineWidth = PX;
       ctx.strokeRect(x - 5 * PX, y - 5 * PX, 10 * PX, 10 * PX);
+      if (mystery) {
+        // A second ring, so a gamble never looks like a plain crate at speed.
+        ctx.strokeRect(x - 7 * PX, y - 7 * PX, 14 * PX, 14 * PX);
+      }
       ctx.fillStyle = color;
       ctx.font = `bold ${7 * PX}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(GLYPH[pickup.k] || '?', x, y + 1);
+      ctx.fillText(mystery ? '?' : (GLYPH[pickup.k] || '?'), x, y + 1);
     });
+  }
+
+  /** The `smoke` curse: your own cockpit fogs up. Only ever drawn for the
+   *  player who took the box — it is a handicap, not scenery. */
+  function drawSmoke(strength) {
+    const gradient = ctx.createRadialGradient(W / 2, H / 2, H * 0.18, W / 2, H / 2, H * 0.75);
+    gradient.addColorStop(0, 'rgba(20,32,26,0)');
+    gradient.addColorStop(1, `rgba(20,32,26,${0.92 * strength})`);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, W, H);
   }
 
   function draw(now) {
@@ -363,7 +464,7 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, stick }) {
     });
     ctx.globalAlpha = 1;
 
-    drawWalls(next.walls);
+    drawWalls(next.walls, next.blocks);
     drawPickups(next.pickups, now);
 
     next.planes.forEach((plane, index) => {
@@ -374,6 +475,7 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, stick }) {
         a: lerp(before.a, plane.a, Math.abs(plane.a - before.a) > Math.PI ? 1 : t),
       };
       const ink = INK[index % INK.length];
+      if (plane.id === you) myView = { x: view.x, y: view.y };
 
       if (plane.alive) {
         const trail = trails.get(plane.id) || [];
@@ -390,6 +492,7 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, stick }) {
         });
         ctx.globalAlpha = 1;
         drawPlane(view, ink, plane.sh);
+        if (plane.id === you) drawTurret(view.x, view.y, input.aim, ink);
       } else {
         trails.delete(plane.id);
       }
@@ -413,10 +516,14 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, stick }) {
     }
     ctx.globalAlpha = 1;
 
+    const me = next.planes.find((p) => p.id === you);
+    const smoke = me?.fx?.smoke;
+    if (smoke) drawSmoke(Math.min(1, smoke / 2));
+
     if (now < bannerUntil) {
       ctx.globalAlpha = Math.min(1, (bannerUntil - now) / 500);
       ctx.fillStyle = bannerCurse ? CURSE_COLOR : BOON_COLOR;
-      ctx.font = `bold ${11 * PX}px "Press Start 2P", monospace`;
+      ctx.font = `bold ${9 * PX}px "Press Start 2P", monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(bannerText.toUpperCase(), W / 2, H * 0.22);

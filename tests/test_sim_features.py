@@ -207,8 +207,18 @@ def test_an_unknown_map_falls_back_instead_of_crashing():
     assert _arena(map_name="nope").map_name == sim.DEFAULT_MAP
 
 
-def test_open_sky_has_no_walls_and_the_others_do():
-    assert _arena(map_name="ciel-ouvert").obstacles == []
+def test_every_map_offers_somewhere_to_hide():
+    """Cover is not decoration — without it a duel is pure reflex. Rocks are
+    optional per map; something to break line of sight is not."""
+    for name in MAPS:
+        arena = _arena(map_name=name)
+        assert arena.obstacles or arena.blocks, f"{name} has nowhere to hide"
+
+
+def test_open_sky_has_slabs_but_no_rocks():
+    arena = _arena(map_name="ciel-ouvert")
+    assert arena.obstacles == []
+    assert arena.blocks
     assert _arena(map_name="les-piliers").obstacles
 
 
@@ -239,7 +249,152 @@ def test_snapshot_carries_everything_the_client_draws():
     arena.step(0.05)
     snap = arena.snapshot()
 
-    assert {"planes", "bullets", "pickups", "walls", "map", "over", "winner"} <= set(snap)
+    assert {"planes", "bullets", "pickups", "walls", "blocks", "map", "over", "winner"} <= set(snap)
     plane = snap["planes"][0]
     assert {"lives", "sh", "fx", "hp", "alive"} <= set(plane)
     assert snap["walls"] and snap["pickups"][0]["k"] == "shield"
+
+
+# --- cover ------------------------------------------------------------------
+def test_a_bullet_dies_on_a_slab():
+    """The point of a slab: what is behind it is safe."""
+    arena = _arena(map_name="le-chantier")
+    block = arena.blocks[0]
+    arena.bullets = [sim.Bullet(owner=1, x=block.x, y=block.y, vx=0, vy=0)]
+    arena._step_bullets(0.016)
+    assert arena.bullets == []
+
+
+def test_clipping_a_slab_hurts_and_pushes_the_plane_clear():
+    arena = _arena(map_name="le-chantier")
+    block = arena.blocks[0]
+    plane = arena.planes[1]
+    plane.x, plane.y = block.x, block.y - block.hh + 2
+    plane.health = sim.MAX_HEALTH
+
+    arena._collide_walls(plane)
+    assert plane.health < sim.MAX_HEALTH
+    assert not arena._inside_wall(plane.x, plane.y)
+
+
+def test_a_plane_dead_centre_in_a_slab_still_gets_out():
+    """The degenerate case: no contact normal to compute, so the sim has to
+    pick a face instead of dividing by zero."""
+    arena = _arena(map_name="le-chantier")
+    block = arena.blocks[0]
+    plane = arena.planes[1]
+    plane.x, plane.y = block.x, block.y
+
+    arena._collide_walls(plane)
+    assert not arena._inside_wall(plane.x, plane.y)
+
+
+# --- mystery boxes ----------------------------------------------------------
+def test_no_curse_ever_lies_in_the_open():
+    """Every curse in the game is inside a box. A pickup you can read is a
+    pickup you can trust — that is what makes taking a box a decision."""
+    arena = _arena(map_name="ciel-ouvert", seed=11)
+    for _ in range(300):
+        arena.pickups.clear()
+        arena._spawn_pickup()
+        for pickup in arena.pickups:
+            if pickup.curse:
+                assert pickup.mystery, "a curse must never be a visible crate"
+
+
+def test_both_kinds_of_pickup_actually_appear():
+    arena = _arena(map_name="ciel-ouvert", seed=5)
+    seen = set()
+    for _ in range(300):
+        arena.pickups.clear()
+        arena._spawn_pickup()
+        seen.update(p.mystery for p in arena.pickups)
+    assert seen == {True, False}
+
+
+def test_a_closed_box_never_travels_with_its_contents():
+    arena = _arena(map_name="ciel-ouvert")
+    arena.pickups = [Pickup(kind="jam", x=100, y=100, curse=True, mystery=True)]
+    sent = arena.snapshot()["pickups"][0]
+    assert sent["mystery"] is True
+    assert sent["k"] is None, "the snapshot goes to both browsers — it must not name the prize"
+    assert "jam" not in str(sent)
+
+
+def test_opening_a_box_announces_what_was_in_it():
+    arena = _arena(map_name="ciel-ouvert")
+    plane = arena.planes[1]
+    arena.pickups = [Pickup(kind="jam", x=plane.x, y=plane.y, curse=True, mystery=True)]
+    arena._step_pickups(0.016)
+    event = next(e for e in arena.events if e["t"] == "pickup")
+    assert (event["k"], event["curse"], event["mystery"]) == ("jam", True, True)
+
+
+# --- the newer curses -------------------------------------------------------
+def test_a_leak_drains_a_plane_with_nobody_shooting():
+    arena = _arena(map_name="ciel-ouvert")
+    plane = arena.planes[1]
+    arena._grant(plane, Pickup(kind="leak", x=0, y=0, curse=True, mystery=True))
+    plane.health = sim.MAX_HEALTH
+    for _ in range(30):
+        arena._step_plane(plane, 0.05)
+    assert plane.health < sim.MAX_HEALTH
+
+
+def test_a_leak_can_finish_a_plane_and_costs_a_life():
+    arena = _arena(map_name="ciel-ouvert")
+    plane = arena.planes[1]
+    arena._grant(plane, Pickup(kind="leak", x=0, y=0, curse=True, mystery=True))
+    plane.health = 3.0
+    for _ in range(20):
+        arena._step_plane(plane, 0.05)
+    assert plane.alive is False
+    assert plane.lives == sim.LIVES - 1
+
+
+def test_a_heavy_engine_turns_slower():
+    def turned(curse):
+        arena = _arena(map_name="ciel-ouvert")
+        plane = arena.planes[1]
+        if curse:
+            arena._grant(plane, Pickup(kind="heavy", x=0, y=0, curse=True, mystery=True))
+        plane.angle = 0.0
+        plane.input = sim.Input(turn=1.0)
+        for _ in range(10):
+            arena._step_plane(plane, 0.02)
+        return plane.angle
+
+    assert turned(True) < turned(False)
+
+
+# --- aiming -----------------------------------------------------------------
+def test_a_plane_shoots_where_it_is_aimed_not_where_it_points():
+    """The second thumb stick (and the mouse on a laptop). Without it, one of
+    the two devices would always be the worse one to play on."""
+    arena = _arena(map_name="ciel-ouvert")
+    plane = arena.planes[1]
+    plane.vx = plane.vy = 0.0
+    plane.angle = 0.0                       # nose pointing +x
+    plane.input = sim.Input(aim=math.pi / 2)  # guns pointing +y
+    arena._fire(plane)
+
+    bullet = arena.bullets[-1]
+    assert bullet.vy > 0 and abs(bullet.vx) < 1e-6
+
+
+def test_without_an_aim_a_plane_still_shoots_straight_ahead():
+    arena = _arena(map_name="ciel-ouvert")
+    plane = arena.planes[1]
+    plane.vx = plane.vy = 0.0
+    plane.angle = 0.0
+    plane.input = sim.Input()
+    arena._fire(plane)
+
+    bullet = arena.bullets[-1]
+    assert bullet.vx > 0 and abs(bullet.vy) < 1e-6
+
+
+def test_a_nonsense_aim_is_ignored_rather_than_crashing():
+    parsed = sim.Input.parse({"aim": "nord-est"})
+    assert parsed.aim is None
+    assert sim.Input.parse({"aim": float("nan")}).aim is None

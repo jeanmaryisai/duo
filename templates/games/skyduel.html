@@ -6,10 +6,15 @@
     <div class="row">
       <h2 style="margin:0">Duel aérien</h2>
       <span class="pill mono">{{ spec.mode_label|default:match.mode }}</span>
-      <span class="pill mono hide-touch">← → tourner · ↑ pousser · espace tirer</span>
-      <span class="pill mono show-touch">Pointe où voler · tire du pouce</span>
+      <span class="pill mono hide-touch">← → voler · ↑ pousser · souris pour viser · clic pour tirer</span>
+      <span class="pill mono show-touch">Pouce gauche : voler · pouce droit : viser et tirer</span>
+      <button type="button" class="btn-ghost" data-arena-fullscreen>Plein écran</button>
     </div>
 
+    {% comment %}
+    The sky is 16:9. Full screen takes the whole document (see skyduel.js), so
+    the floating chat stays reachable while the arena grows to fill it.
+    {% endcomment %}
     <div class="arena">
       <canvas data-arena></canvas>
       <div class="arena-hud" data-arena-hud></div>
@@ -24,14 +29,30 @@
       </div>
 
       {% comment %}
-      Thumb controls. Hidden unless the device is actually touch — a laptop keeps
-      the keyboard and gets no fake joystick.
+      Shown only on a phone held upright. A 16:9 dogfight in portrait is a
+      postage stamp, so we ask for the phone to be turned rather than shrinking
+      the sky to fit.
       {% endcomment %}
-      <div class="stick" data-stick hidden>
-        <div class="stick__pad" data-stick-pad>
-          <i class="stick__knob" data-stick-knob></i>
+      <div class="arena__rotate" data-arena-rotate hidden>
+        <i class="rotate-glyph" aria-hidden="true"></i>
+        <strong>Tourne ton téléphone</strong>
+        <p class="muted" style="margin:0">Le duel se joue à l'horizontale.</p>
+      </div>
+
+      {% comment %}
+      Two thumb sticks: fly with the left, aim and fire with the right. Hidden
+      unless the device is actually touch — a laptop keeps keyboard + mouse and
+      gets no fake joystick.
+      {% endcomment %}
+      <div class="pads" data-arena-pads hidden>
+        <div class="stick stick--left">
+          <div class="stick__pad" data-stick="fly"><i class="stick__knob" data-knob></i></div>
+          <span class="stick__tag">voler</span>
         </div>
-        <button type="button" class="stick__fire" data-stick-fire aria-label="Tirer">TIR</button>
+        <div class="stick stick--right">
+          <div class="stick__pad stick__pad--fire" data-stick="aim"><i class="stick__knob" data-knob></i></div>
+          <span class="stick__tag">viser · tirer</span>
+        </div>
       </div>
     </div>
 
@@ -40,7 +61,12 @@
     </div>
 
     <details class="card card--shared">
-      <summary>Bonus &amp; malédictions</summary>
+      <summary>Caisses, boîtes mystère &amp; malédictions</summary>
+      <p class="muted" style="margin:.2rem 0 .6rem">
+        Une <strong>caisse</strong> montre ce qu'elle contient : elle est toujours bonne à prendre.
+        Une <strong>boîte mystère</strong> (double contour, « ? ») est un pari — c'est là, et
+        seulement là, que se cachent les malédictions.
+      </p>
       <div class="grid grid--legend">
         <p><i class="fx-badge">S</i> Bouclier — encaisse une balle</p>
         <p><i class="fx-badge">R</i> Tir rapide</p>
@@ -50,9 +76,12 @@
         <p><i class="fx-badge is-curse">~</i> Commandes inversées</p>
         <p><i class="fx-badge is-curse">Z</i> Moteur lourd</p>
         <p><i class="fx-badge is-curse">X</i> Canon enrayé</p>
+        <p><i class="fx-badge is-curse">#</i> Gouvernes lourdes</p>
+        <p><i class="fx-badge is-curse">%</i> Fuite de carburant</p>
+        <p><i class="fx-badge is-curse">&amp;</i> Cockpit enfumé</p>
       </div>
       <p class="dim" style="margin:.5rem 0 0">
-        Les violets sont des malédictions — à éviter, pas à ramasser.
+        Les murs et les rochers arrêtent les balles : mets-toi à l'abri, contourne, ressors.
       </p>
     </details>
   </section>
@@ -70,8 +99,10 @@
     mountSkyDuel({
       canvas: document.querySelector('[data-arena]'),
       veil: document.querySelector('[data-arena-veil]'),
+      rotate: document.querySelector('[data-arena-rotate]'),
       hud: document.querySelector('[data-arena-hud]'),
-      stick: document.querySelector('[data-stick]'),
+      pads: document.querySelector('[data-arena-pads]'),
+      fullscreen: document.querySelector('[data-arena-fullscreen]'),
       matchId: {{ match.id }},
       you: {{ user.pk }},
     });

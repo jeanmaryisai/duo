@@ -12,9 +12,15 @@ from apps.games.core.registry import GameMode, GameSpec
 MODES = (
     GameMode(
         slug="duel",
-        label="Duel",
-        description="Trois vies chacun, ciel ouvert. Bonus et malédictions tombent en vol.",
+        label="Ciel ouvert",
+        description="Trois vies chacun, deux murs pour s'abriter. Des caisses et des boîtes mystère tombent en vol.",
         config={"map": "ciel-ouvert"},
+    ),
+    GameMode(
+        slug="chantier",
+        label="Le chantier",
+        description="Que des murs. Le plus d'abris de tous les ciels — ici on se traque, on ne fonce pas.",
+        config={"map": "le-chantier"},
     ),
     GameMode(
         slug="piliers",
@@ -97,7 +103,7 @@ class SkyDuelEngine(BaseEngine):
 SPEC = GameSpec(
     slug="skyduel",
     name="Duel aérien",
-    tagline="Deux avions, un ciel qui boucle. Le seul jeu où le téléphone sert à crier.",
+    tagline="Deux avions, un ciel qui boucle, des murs pour s'abriter. Téléphone à l'horizontale.",
     engine=SkyDuelEngine,
     template="games/skyduel.html",
     modes=MODES,

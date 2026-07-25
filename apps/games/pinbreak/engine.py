@@ -1,17 +1,37 @@
-"""Code secret — each partner locks a PIN, each tries to break the other's.
+"""Code secret — each partner locks a secret, each tries to break the other's.
 
-Same contract as Nombre juste: the app records, it does not grade. The
-"bien placé / mal placé" counts come from the person on the other end of the
-call; this engine only refuses input that could not exist in any universe,
-and audits the whole board once the code is revealed.
+The secret is a string: four digits, or a word of five letters. Same engine,
+same board, one config knob (`alphabet`).
+
+Same contract as Nombre juste: the app records, it does not grade. The feedback
+is **per position** — "la troisième est bonne, la première est dedans mais
+ailleurs" — because that is what a person actually says on the phone. The
+guesser taps that in, one verdict per case, and the engine only refuses input
+that could not exist in any universe. At reveal it audits the whole board
+against the real secret.
+
+The exception both partners can opt into is `assist`: with it on, the machine
+marks the cases itself and says exactly which ones are well placed.
 """
 from __future__ import annotations
 
 from apps.games.core.engine import ActionError, BaseEngine, Event, Outcome, action
 from apps.games.core.registry import GameSpec
 
-from .modes import HISTORY_FULL, HISTORY_HIDDEN, MODES
-from .scoring import grade, is_plausible
+from .modes import ALPHABET_DIGITS, ALPHABET_LETTERS, HISTORY_FULL, HISTORY_HIDDEN, MODES
+from .scoring import (
+    ABSENT,
+    EXACT,
+    NEAR,
+    clean_marks,
+    counts_from_marks,
+    grade,
+    grade_marks,
+    is_plausible,
+    normalize,
+)
+
+LETTERS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
 
 class PinBreakEngine(BaseEngine):
@@ -41,6 +61,9 @@ class PinBreakEngine(BaseEngine):
     def _length(self, match) -> int:
         return int(match.config.get("length", 4))
 
+    def _alphabet(self, match) -> str:
+        return match.config.get("alphabet", ALPHABET_DIGITS)
+
     @staticmethod
     def _assist_on(match) -> bool:
         """True only when both partners have switched it on."""
@@ -49,6 +72,14 @@ class PinBreakEngine(BaseEngine):
 
     def _clean_code(self, match, raw) -> str:
         length = self._length(match)
+        if self._alphabet(match) == ALPHABET_LETTERS:
+            # Accents folded away, so ÉCOLE and ecole are the same word. Which
+            # strings count as words is between the two of you — the app is not
+            # carrying a dictionary around to referee that.
+            code = normalize(raw)
+            if len(code) != length or not set(code) <= LETTERS:
+                raise ActionError(f"Il faut un mot de exactement {length} lettres.")
+            return code
         code = str(raw or "").strip()
         if not code.isdigit() or len(code) != length:
             raise ActionError(f"Il faut exactement {length} chiffres.")
@@ -84,25 +115,22 @@ class PinBreakEngine(BaseEngine):
             raise ActionError("Ce couloir est fermé.")
 
         code = self._clean_code(match, payload.get("code"))
-        length = self._length(match)
-        if self._assist_on(match):
-            # Both partners asked the machine to referee, so it grades the
-            # guess itself instead of trusting what was typed in.
-            exact, misplaced = grade(lane["secret"], code)
-        else:
-            try:
-                exact = int(payload["exact"])
-                misplaced = int(payload["misplaced"])
-            except (KeyError, TypeError, ValueError) as exc:
-                raise ActionError("Inscris les deux chiffres que ton duo t'a donnés.") from exc
-            if not is_plausible(length, exact, misplaced):
-                raise ActionError("Ce résultat est impossible. Redemande-le à ton duo.")
         if any(a["code"] == code for a in lane["attempts"]):
             raise ActionError("Ce code a déjà été essayé.")
 
-        lane["attempts"].append({"code": code, "exact": exact, "misplaced": misplaced, "by": actor.pk})
+        length = self._length(match)
+        if self._assist_on(match):
+            # Both partners asked the machine to referee, so it marks the cases
+            # itself — and says exactly which ones are well placed.
+            marks = grade_marks(lane["secret"], code)
+        else:
+            marks = self._marks_from_payload(payload, length)
+        exact, misplaced = counts_from_marks(marks)
+
+        lane["attempts"].append({"code": code, "marks": marks, "exact": exact,
+                                 "misplaced": misplaced, "by": actor.pk})
         events = [Event("pin.attempt", {"owner": owner_id, "by": actor.pk, "code": code,
-                                        "exact": exact, "misplaced": misplaced})]
+                                        "marks": marks, "exact": exact, "misplaced": misplaced})]
 
         cap = match.config.get("max_attempts")
         if exact == length:
@@ -119,11 +147,38 @@ class PinBreakEngine(BaseEngine):
             events.append(Event("match.finished", {}))
         return Outcome(events=events, finished=finished)
 
+    def _marks_from_payload(self, payload, length: int) -> list[str]:
+        """What the guesser tapped in, case by case.
+
+        A client that only has the two totals (the old shape, and the HTTP
+        fallback) may still send `exact`/`misplaced`; those get spread over the
+        cases left to right. It loses the position information, which is the
+        client's problem to avoid, not a reason to refuse the move.
+        """
+        if payload.get("marks") is not None:
+            try:
+                marks = clean_marks(payload["marks"], length)
+            except ValueError as exc:
+                raise ActionError(str(exc)) from exc
+        else:
+            try:
+                exact = int(payload["exact"])
+                misplaced = int(payload["misplaced"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ActionError("Marque chaque case avec ce que ton duo t'a dit.") from exc
+            if not is_plausible(length, exact, misplaced):
+                raise ActionError("Ce résultat est impossible. Redemande-le à ton duo.")
+            marks = [EXACT] * exact + [NEAR] * misplaced
+            marks += [ABSENT] * (length - len(marks))
+        if not is_plausible(length, *counts_from_marks(marks)):
+            raise ActionError("Ce résultat est impossible. Redemande-le à ton duo.")
+        return marks
+
     @action("assist")
     def assist(self, match, actor, payload) -> Outcome:
         """Ask the machine to give the hints. It only takes effect once BOTH
         partners have asked — until then the app keeps the notebook and the
-        two of you keep doing the counting out loud."""
+        two of you keep doing the marking out loud."""
         votes = match.state.setdefault(
             "assist", {str(u.pk): False for u in match.couple.members()}
         )
@@ -179,14 +234,25 @@ class PinBreakEngine(BaseEngine):
 
     @staticmethod
     def audit(lane) -> list[dict]:
+        """Replay every recorded row against the real secret and return only the
+        rows that do not line up — with the exact cases that were marked wrong,
+        since that is the resolution the players worked at."""
         secret = lane["secret"]
         rows = []
         for index, attempt in enumerate(lane["attempts"], start=1):
-            exact, misplaced = grade(secret, attempt["code"])
-            if (exact, misplaced) != (attempt["exact"], attempt["misplaced"]):
+            truth = grade_marks(secret, attempt["code"])
+            recorded = attempt.get("marks")
+            if recorded is None:
+                # A row from before per-case marking: all we can check is totals.
+                if grade(secret, attempt["code"]) != (attempt["exact"], attempt["misplaced"]):
+                    rows.append({"index": index, "code": attempt["code"],
+                                 "recorded": [attempt["exact"], attempt["misplaced"]],
+                                 "actual": list(grade(secret, attempt["code"]))})
+                continue
+            if recorded != truth:
                 rows.append({"index": index, "code": attempt["code"],
-                             "recorded": [attempt["exact"], attempt["misplaced"]],
-                             "actual": [exact, misplaced]})
+                             "marks": list(recorded), "actual": truth,
+                             "cases": [i + 1 for i, (a, b) in enumerate(zip(recorded, truth)) if a != b]})
         return rows
 
     # --- projection -------------------------------------------------------
@@ -205,7 +271,7 @@ class PinBreakEngine(BaseEngine):
                 "revealed": lane["revealed"],
                 "closed": self._lane_closed(lane),
                 # With machine assist there is nothing to audit: the engine
-                # graded every row, so a mismatch is impossible by construction.
+                # marked every row, so a mismatch is impossible by construction.
                 "audit": (self.audit(lane) if lane["revealed"] and not self._assist_on(match) else None),
             }
         return {
@@ -213,6 +279,7 @@ class PinBreakEngine(BaseEngine):
             "turn": match.state["turn"],
             "lanes": lanes,
             "length": self._length(match),
+            "alphabet": self._alphabet(match),
             "hidden_history": history == HISTORY_HIDDEN,
             "assist_votes": dict(match.state.get("assist") or {}),
             "assist": self._assist_on(match),
@@ -249,7 +316,7 @@ class PinBreakEngine(BaseEngine):
 SPEC = GameSpec(
     slug="pinbreak",
     name="Code secret",
-    tagline="Quatre chiffres à percer. Bien placé, mal placé, à vous de déduire.",
+    tagline="Un code de chiffres ou un mot à percer. Case par case : bien placé, dedans, absent.",
     engine=PinBreakEngine,
     template="games/pinbreak.html",
     modes=MODES,

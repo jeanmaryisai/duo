@@ -5,9 +5,15 @@ in a test loop. The consumer owns the clock and the transport; this owns the
 rules. Units are world units, angles radians, time seconds.
 
 A round is decided by **lives**, not by a kill count: each pilot has three, and
-losing the last one ends the match. In between there are pickups — half of them
-boons, half of them curses — and the sky itself changes: each map lays down
-obstacles that stop bullets and bruise planes.
+losing the last one ends the match.
+
+Two things fill the sky in between. **Pickups**: a plain crate is always a boon
+you can see before you take it, while a **mystery box** is a gamble — most of
+what hurts you in this game is in one. A curse never sits in the open, so a
+pickup you can read is always safe to take and the gambling is a choice.
+
+And **cover**: each map lays down round rocks and rectangular blocks. Both stop
+bullets, so there is somewhere to hide, and both bruise a plane that clips them.
 """
 from __future__ import annotations
 
@@ -39,17 +45,26 @@ LIVES = 3
 # --- pickups ---------------------------------------------------------------
 PICKUP_RADIUS = 20.0
 PICKUP_FIRST = 4.0       # seconds before the first one appears
-PICKUP_INTERVAL = 7.0    # and between the ones after it
+PICKUP_INTERVAL = 6.0    # and between the ones after it
 MAX_PICKUPS = 3
 EFFECT_TIME = 7.0
 
-#: Good to fly through.
+#: Sits in the open with its glyph showing. Always safe to take.
 BOONS = ("shield", "rapid", "spread", "boost", "heal")
-#: Bad to fly through — they look different on screen, so a good pilot dodges.
-CURSES = ("reverse", "slow", "jam")
+#: Only ever found inside a mystery box — never lying in the open. A pickup you
+#: can read is a pickup you can trust; everything that bites is a gamble.
+CURSES = ("reverse", "slow", "jam", "heavy", "leak", "smoke")
+#: The good half of a mystery box: the boons too strong to leave lying around.
+PRIZES = ("shield", "spread", "boost", "heal", "rapid")
+
+#: How often a spawned pickup is a mystery box rather than a plain boon…
+MYSTERY_CHANCE = 0.45
+#: …and how often opening one bites.
+MYSTERY_CURSE_CHANCE = 0.55
 
 WALL_DAMAGE = 18.0
 WALL_BOUNCE = 0.55
+LEAK_RATE = 7.0          # health per second while the tank is leaking
 
 
 def wrap(value: float, limit: float) -> float:
@@ -65,40 +80,89 @@ class Obstacle:
     r: float
 
 
-#: Each map is a list of obstacles. The sky always wraps on both axes; what
-#: changes is what is in the way.
-def _map_open() -> list[Obstacle]:
-    return []
+@dataclass
+class Block:
+    """A rectangular slab — this is the cover you hide behind.
+
+    A circle is something you fly *around*; a long slab is something you sit
+    *behind*, which is what makes a duel about position instead of reflexes.
+    `x`/`y` are the centre.
+    """
+
+    x: float
+    y: float
+    w: float
+    h: float
+
+    @property
+    def hw(self) -> float:
+        return self.w / 2
+
+    @property
+    def hh(self) -> float:
+        return self.h / 2
 
 
-def _map_pillars() -> list[Obstacle]:
+#: Each map is a pair of lists: round rocks and rectangular cover. The sky
+#: always wraps on both axes; what changes is what is in the way.
+def _map_open():
+    # Not literally empty any more — even the open sky needs two slabs, or
+    # there is nowhere to break line of sight.
+    return [], [
+        Block(WORLD_W * 0.30, WORLD_H * 0.5, 40, 260),
+        Block(WORLD_W * 0.70, WORLD_H * 0.5, 40, 260),
+    ]
+
+
+def _map_pillars():
     return [
         Obstacle(WORLD_W * 0.35, WORLD_H * 0.30, 70),
         Obstacle(WORLD_W * 0.65, WORLD_H * 0.30, 70),
         Obstacle(WORLD_W * 0.35, WORLD_H * 0.70, 70),
         Obstacle(WORLD_W * 0.65, WORLD_H * 0.70, 70),
+    ], [
+        Block(WORLD_W * 0.5, WORLD_H * 0.5, 260, 40),
     ]
 
 
-def _map_moon() -> list[Obstacle]:
-    return [Obstacle(WORLD_W * 0.5, WORLD_H * 0.5, 165)]
+def _map_moon():
+    return [Obstacle(WORLD_W * 0.5, WORLD_H * 0.5, 165)], [
+        Block(WORLD_W * 0.16, WORLD_H * 0.22, 200, 36),
+        Block(WORLD_W * 0.84, WORLD_H * 0.78, 200, 36),
+    ]
 
 
-def _map_asteroids() -> list[Obstacle]:
+def _map_asteroids():
     return [
         Obstacle(WORLD_W * 0.25, WORLD_H * 0.22, 44),
         Obstacle(WORLD_W * 0.72, WORLD_H * 0.18, 58),
         Obstacle(WORLD_W * 0.50, WORLD_H * 0.52, 38),
         Obstacle(WORLD_W * 0.22, WORLD_H * 0.74, 52),
         Obstacle(WORLD_W * 0.78, WORLD_H * 0.70, 46),
+    ], [
+        Block(WORLD_W * 0.50, WORLD_H * 0.16, 150, 34),
+        Block(WORLD_W * 0.50, WORLD_H * 0.86, 150, 34),
+    ]
+
+
+def _map_yard():
+    """Nothing round at all: a shipyard of slabs. The most cover of any map."""
+    return [], [
+        Block(WORLD_W * 0.20, WORLD_H * 0.28, 36, 220),
+        Block(WORLD_W * 0.80, WORLD_H * 0.72, 36, 220),
+        Block(WORLD_W * 0.50, WORLD_H * 0.24, 240, 36),
+        Block(WORLD_W * 0.50, WORLD_H * 0.76, 240, 36),
+        Block(WORLD_W * 0.34, WORLD_H * 0.52, 36, 130),
+        Block(WORLD_W * 0.66, WORLD_H * 0.52, 36, 130),
     ]
 
 
 MAPS: dict[str, dict] = {
-    "ciel-ouvert": {"label": "Ciel ouvert", "obstacles": _map_open},
-    "les-piliers": {"label": "Les piliers", "obstacles": _map_pillars},
-    "la-lune": {"label": "La lune", "obstacles": _map_moon},
-    "asteroides": {"label": "Astéroïdes", "obstacles": _map_asteroids},
+    "ciel-ouvert": {"label": "Ciel ouvert", "layout": _map_open},
+    "les-piliers": {"label": "Les piliers", "layout": _map_pillars},
+    "la-lune": {"label": "La lune", "layout": _map_moon},
+    "asteroides": {"label": "Astéroïdes", "layout": _map_asteroids},
+    "le-chantier": {"label": "Le chantier", "layout": _map_yard},
 }
 DEFAULT_MAP = "ciel-ouvert"
 
@@ -108,6 +172,11 @@ class Input:
     turn: float = 0.0  # -1 left, +1 right
     thrust: float = 0.0  # 0..1
     firing: bool = False
+    #: Absolute gun heading in radians, or None to shoot straight ahead.
+    #: This is the second thumb stick on a phone and the mouse on a laptop —
+    #: without it, one of the two devices would always be the worse one to
+    #: play on.
+    aim: float | None = None
 
     @classmethod
     def parse(cls, raw: dict) -> "Input":
@@ -117,10 +186,19 @@ class Input:
             except (TypeError, ValueError):
                 return 0.0
 
+        aim = raw.get("aim")
+        try:
+            aim = None if aim is None else float(aim)
+        except (TypeError, ValueError):
+            aim = None
+        if aim is not None and not math.isfinite(aim):
+            aim = None
+
         return cls(
             turn=clamp(raw.get("turn", 0), -1, 1),
             thrust=clamp(raw.get("thrust", 0), 0, 1),
             firing=bool(raw.get("firing")),
+            aim=aim,
         )
 
 
@@ -130,6 +208,8 @@ class Pickup:
     x: float
     y: float
     curse: bool = False
+    #: A closed box: the client is told there is a box, never what is in it.
+    mystery: bool = False
 
 
 @dataclass
@@ -184,7 +264,9 @@ class Arena:
     def __init__(self, player_ids: list[int], seed: int | None = None, map_name: str | None = None):
         self.rng = random.Random(seed)
         self.map_name = map_name if map_name in MAPS else DEFAULT_MAP
-        self.obstacles: list[Obstacle] = MAPS[self.map_name]["obstacles"]()
+        self.obstacles: list[Obstacle]
+        self.blocks: list[Block]
+        self.obstacles, self.blocks = MAPS[self.map_name]["layout"]()
         self.planes: dict[int, Plane] = {}
         spawns = self.spawn_points()
         for pid, (x, y, a) in zip(player_ids, spawns):
@@ -241,7 +323,7 @@ class Arena:
             plane.effects[kind] = EFFECT_TIME
         self.events.append(
             {"t": "pickup", "pid": plane.pid, "k": kind, "curse": pickup.curse,
-             "x": pickup.x, "y": pickup.y}
+             "mystery": pickup.mystery, "x": pickup.x, "y": pickup.y}
         )
 
     def _step_plane(self, plane: Plane, dt: float) -> None:
@@ -255,10 +337,18 @@ class Arena:
 
         # Curses and boons bend the flight model rather than replacing it.
         turn_in = -plane.input.turn if plane.has("reverse") else plane.input.turn
+        turn_rate = TURN_RATE * (0.45 if plane.has("heavy") else 1.0)
         thrust_scale = 0.45 if plane.has("slow") else (1.5 if plane.has("boost") else 1.0)
         top_speed = MAX_SPEED * (1.25 if plane.has("boost") else 1.0)
 
-        plane.angle = (plane.angle + turn_in * TURN_RATE * dt) % (2 * math.pi)
+        if plane.has("leak"):
+            # A punctured tank: nobody shot you, you are just running out.
+            plane.health -= LEAK_RATE * dt
+            if plane.health <= 0:
+                self._kill(plane, plane.pid)
+                return
+
+        plane.angle = (plane.angle + turn_in * turn_rate * dt) % (2 * math.pi)
         ax = math.cos(plane.angle) * THRUST * thrust_scale * plane.input.thrust
         ay = math.sin(plane.angle) * THRUST * thrust_scale * plane.input.thrust
         plane.vx += (ax - plane.vx * DRAG) * dt
@@ -286,10 +376,11 @@ class Arena:
     def _fire(self, plane: Plane) -> None:
         # `spread` throws a three-shot fan; everything else is a single round.
         angles = (-0.17, 0.0, 0.17) if plane.has("spread") else (0.0,)
-        nose_x = plane.x + math.cos(plane.angle) * PLANE_RADIUS
-        nose_y = plane.y + math.sin(plane.angle) * PLANE_RADIUS
+        heading = plane.input.aim if plane.input.aim is not None else plane.angle
+        nose_x = plane.x + math.cos(heading) * PLANE_RADIUS
+        nose_y = plane.y + math.sin(heading) * PLANE_RADIUS
         for offset in angles:
-            a = plane.angle + offset
+            a = heading + offset
             self.bullets.append(
                 Bullet(
                     owner=plane.pid,
@@ -302,7 +393,27 @@ class Arena:
         self.events.append({"t": "shot", "pid": plane.pid, "x": nose_x, "y": nose_y})
 
     def _collide_walls(self, plane: Plane) -> None:
-        """Clipping an obstacle hurts and pushes you back out of it."""
+        """Clipping cover hurts and pushes you back out of it.
+
+        Rocks and slabs behave identically once you have a contact normal and
+        an overlap depth, so the two shapes only differ in how those are found.
+        At most one contact is resolved per tick: a plane wedged in a corner
+        should be nudged out, not ping-ponged.
+        """
+        contact = self._rock_contact(plane) or self._block_contact(plane)
+        if contact is None:
+            return
+        nx, ny, overlap = contact
+        plane.x = wrap(plane.x + nx * overlap, WORLD_W)
+        plane.y = wrap(plane.y + ny * overlap, WORLD_H)
+        plane.vx = plane.vx * -WALL_BOUNCE + nx * 40
+        plane.vy = plane.vy * -WALL_BOUNCE + ny * 40
+        plane.health -= WALL_DAMAGE
+        self.events.append({"t": "scrape", "pid": plane.pid, "x": plane.x, "y": plane.y})
+        if plane.health <= 0:
+            self._kill(plane, plane.pid)  # flown into a wall: your own fault
+
+    def _rock_contact(self, plane: Plane):
         for wall in self.obstacles:
             dx, dy = self._toroidal_delta(plane.x, plane.y, wall.x, wall.y)
             dist = math.hypot(dx, dy)
@@ -310,17 +421,34 @@ class Arena:
             if overlap <= 0:
                 continue
             if dist < 1e-6:
-                dx, dy, dist = 1.0, 0.0, 1.0
-            nx, ny = dx / dist, dy / dist
-            plane.x = wrap(plane.x + nx * overlap, WORLD_W)
-            plane.y = wrap(plane.y + ny * overlap, WORLD_H)
-            plane.vx = plane.vx * -WALL_BOUNCE + nx * 40
-            plane.vy = plane.vy * -WALL_BOUNCE + ny * 40
-            plane.health -= WALL_DAMAGE
-            self.events.append({"t": "scrape", "pid": plane.pid, "x": plane.x, "y": plane.y})
-            if plane.health <= 0:
-                self._kill(plane, plane.pid)  # flown into a rock: your own fault
-            return
+                return 1.0, 0.0, overlap
+            return dx / dist, dy / dist, overlap
+        return None
+
+    def _block_contact(self, plane: Plane):
+        """Circle vs axis-aligned box, in the box's local (toroidal) frame."""
+        for block in self.blocks:
+            dx, dy = self._toroidal_delta(plane.x, plane.y, block.x, block.y)
+            cx = max(-block.hw, min(block.hw, dx))
+            cy = max(-block.hh, min(block.hh, dy))
+            ox, oy = dx - cx, dy - cy
+            dist = math.hypot(ox, oy)
+            if dist > PLANE_RADIUS:
+                continue
+            if dist > 1e-6:
+                return ox / dist, oy / dist, PLANE_RADIUS - dist
+            # Dead centre inside the slab: leave by the nearest face.
+            left, right = dx + block.hw, block.hw - dx
+            top, bottom = dy + block.hh, block.hh - dy
+            nearest = min(left, right, top, bottom)
+            if nearest == left:
+                return -1.0, 0.0, left + PLANE_RADIUS
+            if nearest == right:
+                return 1.0, 0.0, right + PLANE_RADIUS
+            if nearest == top:
+                return 0.0, -1.0, top + PLANE_RADIUS
+            return 0.0, 1.0, bottom + PLANE_RADIUS
+        return None
 
     def _step_bullets(self, dt: float) -> None:
         alive = []
@@ -337,9 +465,15 @@ class Arena:
         self.bullets = alive
 
     def _inside_wall(self, x: float, y: float) -> bool:
-        return any(
-            self._toroidal_dist(x, y, w.x, w.y) <= w.r for w in self.obstacles
-        )
+        """True inside a rock or a slab — this is what makes cover cover:
+        a bullet that reaches here stops, so the far side is safe."""
+        if any(self._toroidal_dist(x, y, w.x, w.y) <= w.r for w in self.obstacles):
+            return True
+        for block in self.blocks:
+            dx, dy = self._toroidal_delta(x, y, block.x, block.y)
+            if abs(dx) <= block.hw and abs(dy) <= block.hh:
+                return True
+        return False
 
     # --- pickups ----------------------------------------------------------
     def _step_pickups(self, dt: float) -> None:
@@ -363,17 +497,28 @@ class Arena:
         self.pickups = remaining
 
     def _spawn_pickup(self) -> None:
-        # A third of what spawns is a curse, so the field is worth reading
-        # rather than hoovering up blindly.
-        curse = self.rng.random() < 0.34
-        kind = self.rng.choice(CURSES if curse else BOONS)
+        """Either a crate showing what it holds, or a closed mystery box.
+
+        Every curse in the game lives in a box. So a pickup you can read is
+        always worth taking, and a box is a decision — which is the whole point
+        of putting them in the sky.
+        """
+        mystery = self.rng.random() < MYSTERY_CHANCE
+        if mystery:
+            curse = self.rng.random() < MYSTERY_CURSE_CHANCE
+            kind = self.rng.choice(CURSES if curse else PRIZES)
+        else:
+            curse, kind = False, self.rng.choice(BOONS)
         for _ in range(20):
             x = self.rng.uniform(80, WORLD_W - 80)
             y = self.rng.uniform(80, WORLD_H - 80)
             if self._inside_wall(x, y):
                 continue
-            self.pickups.append(Pickup(kind=kind, x=x, y=y, curse=curse))
-            self.events.append({"t": "spawn_pickup", "k": kind, "curse": curse, "x": x, "y": y})
+            self.pickups.append(Pickup(kind=kind, x=x, y=y, curse=curse, mystery=mystery))
+            # The event is broadcast, so it must not name what is in a closed
+            # box — that is the one secret this sim keeps.
+            self.events.append({"t": "spawn_pickup", "k": None if mystery else kind,
+                                "mystery": mystery, "x": x, "y": y})
             return
 
     # --- damage -----------------------------------------------------------
@@ -491,11 +636,15 @@ class Arena:
             "bullets": [
                 {"x": round(b.x, 1), "y": round(b.y, 1), "o": b.owner} for b in self.bullets
             ],
+            # A closed box never travels with its contents: the snapshot goes to
+            # both browsers, so naming the prize here would leak it.
             "pickups": [
-                {"x": round(p.x, 1), "y": round(p.y, 1), "k": p.kind, "curse": p.curse}
+                {"x": round(p.x, 1), "y": round(p.y, 1),
+                 "k": None if p.mystery else p.kind, "mystery": p.mystery}
                 for p in self.pickups
             ],
             "walls": [{"x": w.x, "y": w.y, "r": w.r} for w in self.obstacles],
+            "blocks": [{"x": b.x, "y": b.y, "w": b.w, "h": b.h} for b in self.blocks],
             "over": self.finished,
             "winner": self.winner,
         }

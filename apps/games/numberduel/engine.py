@@ -33,6 +33,8 @@ class NumberDuelEngine(BaseEngine):
         return {
             "started": False,
             "turn": None,
+            # Opt-in by both, never by one: see `assist` below.
+            "assist": {str(u.pk): False for u in match.couple.members()},
             "lanes": {str(u.pk): self._empty_lane() for u in match.couple.members()},
         }
 
@@ -49,6 +51,21 @@ class NumberDuelEngine(BaseEngine):
 
     def _bounds(self, match) -> tuple[int, int]:
         return int(match.config.get("min", 1)), int(match.config.get("max", 100))
+
+    @staticmethod
+    def _assist_on(match) -> bool:
+        """True only when both partners have switched it on."""
+        votes = match.state.get("assist") or {}
+        return bool(votes) and all(votes.values())
+
+    @staticmethod
+    def _verdict_for(secret: int, guess: int, hints: str) -> str:
+        """What the machine would say. Only used when both partners asked it to."""
+        if guess == secret:
+            return HIT
+        if hints == HINT_BINARY:
+            return MISS
+        return HIGHER if secret > guess else LOWER
 
     # --- actions ----------------------------------------------------------
     @action("lock")
@@ -95,10 +112,15 @@ class NumberDuelEngine(BaseEngine):
         if not low <= value <= high:
             raise ActionError(f"Reste entre {low} et {high}.")
 
-        verdict = payload.get("verdict")
-        allowed = VERDICTS[match.config.get("hints", HINT_DIRECTION)]
-        if verdict not in allowed:
-            raise ActionError("Choisis la réponse que ton duo t'a donnée.")
+        hints = match.config.get("hints", HINT_DIRECTION)
+        if self._assist_on(match):
+            # Both partners handed the refereeing over, so the machine answers
+            # instead of the person on the other end of the call.
+            verdict = self._verdict_for(lane["secret"], value, hints)
+        else:
+            verdict = payload.get("verdict")
+            if verdict not in VERDICTS[hints]:
+                raise ActionError("Choisis la réponse que ton duo t'a donnée.")
         if any(a["n"] == value for a in lane["attempts"]):
             raise ActionError("Tu as déjà essayé ce nombre.")
 
@@ -123,6 +145,19 @@ class NumberDuelEngine(BaseEngine):
         if finished:
             events.append(Event("match.finished", {}))
         return Outcome(events=events, finished=finished)
+
+    @action("assist")
+    def assist(self, match, actor, payload) -> Outcome:
+        """Hand the "plus haut / plus bas" over to the machine — but only once
+        BOTH partners have asked. Until then the app keeps the notebook and the
+        two of you keep answering each other out loud."""
+        votes = match.state.setdefault(
+            "assist", {str(u.pk): False for u in match.couple.members()}
+        )
+        votes[str(actor.pk)] = bool(payload.get("on", True))
+        on = self._assist_on(match)
+        return Outcome(events=[Event("number.assist", {"by": actor.pk, "votes": dict(votes),
+                                                       "on": on})])
 
     @action("undo")
     def undo(self, match, actor, payload) -> Outcome:
@@ -215,13 +250,19 @@ class NumberDuelEngine(BaseEngine):
                 "conceded": lane["conceded"],
                 "revealed": lane["revealed"],
                 "closed": self._lane_closed(lane),
-                "audit": self.audit(lane) if lane["revealed"] else None,
+                # With machine assist there is nothing to audit: every verdict
+                # came from the engine, so a mismatch is impossible.
+                "audit": (self.audit(lane)
+                          if lane["revealed"] and not self._assist_on(match) else None),
             }
         return {
             "started": match.state["started"],
             "turn": match.state["turn"],
             "lanes": lanes,
             "bounds": {"min": self._bounds(match)[0], "max": self._bounds(match)[1]},
+            "hints": match.config.get("hints", HINT_DIRECTION),
+            "assist_votes": dict(match.state.get("assist") or {}),
+            "assist": self._assist_on(match),
         }
 
     @staticmethod

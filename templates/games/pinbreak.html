@@ -8,33 +8,33 @@
     <div class="row">
       <h2 style="margin:0">Code secret</h2>
       <span class="turn" data-pb="turn">…</span>
-      <span class="muted mono">{{ match.config.length }} chiffres · {{ match.mode }}</span>
+      <span class="muted mono" data-pb="rules">{{ match.config.length }} · {{ match.mode }}</span>
     </div>
 
-    <p class="muted" style="max-width:62ch">
-      Un point doré : bon chiffre, bonne place. Un point violet : bon chiffre, mauvaise place.
-      C'est votre duo qui compte et qui vous le dit — vous ne faites que l'inscrire.
+    <p class="muted" style="max-width:64ch">
+      Case dorée : bien placé. Case orangée : dedans, mais ailleurs. Case vide : absent.
+      C'est votre duo qui vous le dit case par case — vous ne faites que l'inscrire.
     </p>
 
     <form class="card card--one row" data-pb="lock">
       <label for="pb-secret">Ton code</label>
       <input id="pb-secret" class="numeric" name="code" inputmode="numeric" pattern="[0-9]*"
-             maxlength="{{ match.config.length }}" required style="max-width:10rem">
+             maxlength="{{ match.config.length }}" required style="max-width:11rem">
       <button class="btn-one">Verrouiller</button>
     </form>
 
     <form class="card card--two stack" data-pb="guess">
       <div class="row">
-        <label for="pb-code">Code proposé</label>
-        <input id="pb-code" class="numeric" name="code" inputmode="numeric" pattern="[0-9]*"
-               maxlength="{{ match.config.length }}" required style="max-width:10rem">
+        <label for="pb-code">Ce que tu viens de proposer</label>
+        <input id="pb-code" class="numeric" name="code" data-pb="code" inputmode="numeric"
+               pattern="[0-9]*" maxlength="{{ match.config.length }}" required style="max-width:11rem">
       </div>
-      <div class="row" data-pb="counts">
-        <label for="pb-exact">Bien placés</label>
-        <input id="pb-exact" name="exact" type="number" min="0" max="{{ match.config.length }}" value="0" style="max-width:5rem">
-        <label for="pb-misplaced">Bons chiffres, mal placés</label>
-        <input id="pb-misplaced" name="misplaced" type="number" min="0" max="{{ match.config.length }}" value="0" style="max-width:5rem">
-      </div>
+      {% comment %}
+      One button per case. Tapping cycles absent → dedans → bien placé, which is
+      the order you hear them in on the phone.
+      {% endcomment %}
+      <p class="muted" style="margin:0" data-pb="marks-hint">Tape sur chaque case pour marquer ce qu'on t'a répondu :</p>
+      <div class="case-row case-row--input" data-pb="marks"></div>
       <div class="row">
         <button class="btn-two">Inscrire</button>
         <span class="muted" data-pb="assist-hint"></span>
@@ -46,6 +46,7 @@
         Machine assistante
       </button>
       <button type="button" class="btn-ghost" data-pb="undo">Effacer mon dernier essai</button>
+      <button type="button" class="btn-ghost" data-pb="concede">J'abandonne cette manche</button>
       <button type="button" class="btn-ghost" data-pb="reveal">Révéler mon code</button>
     </div>
 

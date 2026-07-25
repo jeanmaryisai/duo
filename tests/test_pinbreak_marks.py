@@ -1,0 +1,167 @@
+"""Per-case feedback and the word alphabet.
+
+The feedback the players exchange is positional — "la troisième est bonne" —
+so the engine records a verdict per case, not two totals. These tests pin the
+repeat handling (the only genuinely subtle part), the digits/letters split,
+and the fact that machine assist says exactly *where* a symbol is well placed.
+"""
+from __future__ import annotations
+
+import types
+
+import pytest
+
+from apps.games.core.engine import ActionError
+from apps.games.pinbreak.engine import PinBreakEngine
+from apps.games.pinbreak.scoring import (
+    counts_from_marks,
+    grade,
+    grade_marks,
+    normalize,
+)
+
+
+class FakeUser:
+    def __init__(self, pk):
+        self.pk = pk
+
+
+class FakeCouple:
+    def __init__(self, users):
+        self._users = users
+
+    def members(self):
+        return self._users
+
+    def partner_of(self, user):
+        return next(u for u in self._users if u.pk != user.pk)
+
+
+def make_match(*, alphabet="digits", length=4, secrets=("1234", "5678")):
+    a, b = FakeUser(1), FakeUser(2)
+    match = types.SimpleNamespace(
+        couple=FakeCouple([a, b]), created_by_id=1,
+        config={"alphabet": alphabet, "length": length, "repeats": True,
+                "history": "full", "max_attempts": None},
+        state={},
+    )
+    engine = PinBreakEngine()
+    match.state = engine.initial_state(match)
+    engine.dispatch(match, a, "lock", {"code": secrets[0]})
+    engine.dispatch(match, b, "lock", {"code": secrets[1]})
+    return engine, match, a, b
+
+
+# --- marking ---------------------------------------------------------------
+@pytest.mark.parametrize(
+    "secret,guess,expected",
+    [
+        ("1234", "1234", ["exact"] * 4),
+        ("1234", "4321", ["near"] * 4),
+        ("1234", "5678", ["absent"] * 4),
+        # One 1 in the secret can only justify one mark, and the exact one wins.
+        ("1123", "1111", ["exact", "exact", "absent", "absent"]),
+        ("1111", "1234", ["exact", "absent", "absent", "absent"]),
+        ("2211", "1122", ["near"] * 4),
+    ],
+)
+def test_grade_marks_spends_each_symbol_once(secret, guess, expected):
+    assert grade_marks(secret, guess) == expected
+
+
+@pytest.mark.parametrize(
+    "secret,guess",
+    [("1234", "1234"), ("1122", "1212"), ("1123", "1111"), ("9876", "6789")],
+)
+def test_marks_and_counts_always_agree(secret, guess):
+    """The two shapes of feedback are the same information — they must never
+    disagree, or the ledger's totals would contradict its own squares."""
+    assert counts_from_marks(grade_marks(secret, guess)) == grade(secret, guess)
+
+
+def test_normalize_folds_accents_and_case():
+    assert normalize(" école ") == "ECOLE"
+    assert normalize("Étoilé") == "ETOILE"
+
+
+# --- the engine ------------------------------------------------------------
+def test_player_marks_each_case_and_counts_are_derived():
+    engine, match, a, b = make_match()
+    engine.dispatch(match, a, "attempt", {
+        "code": "5087", "marks": ["exact", "absent", "near", "near"],
+    })
+    row = match.state["lanes"]["2"]["attempts"][-1]
+    assert row["marks"] == ["exact", "absent", "near", "near"]
+    assert (row["exact"], row["misplaced"]) == (1, 2)
+
+
+def test_an_impossible_marking_is_refused():
+    """Three cases right and a fourth "dedans" cannot happen on a 4-symbol
+    secret: the only symbol left has nowhere else to be."""
+    engine, match, a, b = make_match()
+    with pytest.raises(ActionError):
+        engine.dispatch(match, a, "attempt", {
+            "code": "5679", "marks": ["exact", "exact", "exact", "near"],
+        })
+
+
+def test_a_wrong_number_of_marks_is_refused():
+    engine, match, a, b = make_match()
+    with pytest.raises(ActionError):
+        engine.dispatch(match, a, "attempt", {"code": "5678", "marks": ["exact"]})
+
+
+def test_assist_says_exactly_which_cases_are_well_placed():
+    engine, match, a, b = make_match()
+    engine.dispatch(match, a, "assist", {"on": True})
+    engine.dispatch(match, b, "assist", {"on": True})
+
+    # b's secret is 5678. 5687 has 5 and 6 in place, 8 and 7 swapped.
+    engine.dispatch(match, a, "attempt", {"code": "5687", "marks": ["absent"] * 4})
+    row = match.state["lanes"]["2"]["attempts"][-1]
+    assert row["marks"] == ["exact", "exact", "near", "near"], "the lie in the payload must be overruled"
+
+
+def test_audit_names_the_cases_that_were_mismarked():
+    engine, match, a, b = make_match()
+    # True marking of 5678 vs 5111 is exact/absent/absent/absent. Record a lie.
+    engine.dispatch(match, a, "attempt", {
+        "code": "5111", "marks": ["absent", "near", "absent", "absent"],
+    })
+    engine.dispatch(match, a, "concede", {})   # closes a's lane (b's secret)
+    engine.dispatch(match, b, "reveal", {})
+    audit = engine.public_state(match, a)["lanes"]["2"]["audit"]
+    assert len(audit) == 1
+    assert audit[0]["cases"] == [1, 2], "case 1 was under-marked, case 2 over-marked"
+
+
+# --- words -----------------------------------------------------------------
+def test_words_are_the_same_game_with_another_alphabet():
+    engine, match, a, b = make_match(alphabet="letters", length=5,
+                                     secrets=("chien", "école"))
+    assert match.state["lanes"]["2"]["secret"] == "ECOLE"
+
+    engine.dispatch(match, a, "attempt", {"code": "Écran", "marks": ["absent"] * 5})
+    row = match.state["lanes"]["2"]["attempts"][-1]
+    assert row["code"] == "ECRAN"
+
+
+def test_a_word_of_the_wrong_length_is_refused():
+    engine, match, a, b = make_match(alphabet="letters", length=5,
+                                     secrets=("chien", "ecole"))
+    with pytest.raises(ActionError):
+        engine.dispatch(match, a, "attempt", {"code": "chat", "marks": ["absent"] * 5})
+
+
+def test_digits_are_not_a_word():
+    engine, match, a, b = make_match(alphabet="letters", length=5,
+                                     secrets=("chien", "ecole"))
+    with pytest.raises(ActionError):
+        engine.dispatch(match, a, "attempt", {"code": "12345", "marks": ["absent"] * 5})
+
+
+def test_solving_a_word_closes_the_lane():
+    engine, match, a, b = make_match(alphabet="letters", length=5,
+                                     secrets=("chien", "ecole"))
+    engine.dispatch(match, a, "attempt", {"code": "ecole", "marks": ["exact"] * 5})
+    assert match.state["lanes"]["2"]["solved_in"] == 1

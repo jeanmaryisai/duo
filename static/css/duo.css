@@ -302,6 +302,47 @@ ul[id^="id_"] label, div[id^="id_"] label {
 .peg--exact { background: var(--blend); }
 .peg--near  { background: var(--ink-two); }
 
+/* --- case strip (Code secret) ------------------------------------------
+   One square per position, because the feedback is per position. Gold = bien
+   placé, apricot = dedans mais ailleurs, empty = absent. Deliberately NOT the
+   two player inks: those mean "whose" everywhere else in the app and must not
+   start meaning "how good" here. */
+.case-row { display: inline-flex; gap: 4px; vertical-align: middle; }
+.case-row--input { gap: 6px; flex-wrap: wrap; }
+.case {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  font: 600 0.95rem var(--mono);
+  text-transform: uppercase;
+  color: var(--paper);
+  background: var(--bark);
+  border: 2px solid var(--edge);
+  border-radius: 0;              /* pixel art has no round corners */
+  cursor: default;
+}
+.case-row--input .case { width: 2.7rem; height: 2.7rem; font-size: 1.15rem; cursor: pointer; }
+.case--exact { background: var(--blend); border-color: var(--blend); color: #2b2100; }
+.case--near  { background: var(--warn);  border-color: var(--warn);  color: #331700; }
+.case--absent { color: var(--dim); }
+
+.secret-word {
+  font-family: var(--mono);
+  font-size: 1.6rem;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  margin: 0.2rem 0;
+}
+input.worded {
+  font-family: var(--mono);
+  font-size: 1.35rem;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+
 .empty {
   padding: 1.4rem 0;
   color: var(--dim);
@@ -502,8 +543,11 @@ ul[id^="id_"] label, div[id^="id_"] label {
 .grid--legend { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.35rem 1rem; }
 .grid--legend p { margin: 0; display: flex; align-items: center; gap: 0.5rem; color: var(--muted); }
 
-/* --- thumb stick ------------------------------------------------------- */
-.stick {
+/* --- thumb sticks -------------------------------------------------------
+   Two pads, one under each thumb: the left one flies, the right one aims and
+   fires. `pointer-events: none` on the tray so the empty middle of the screen
+   is not a dead zone that swallows taps meant for the canvas. */
+.pads {
   position: absolute;
   inset: auto 0 0 0;
   display: flex;
@@ -512,47 +556,92 @@ ul[id^="id_"] label, div[id^="id_"] label {
   padding: 0.9rem;
   pointer-events: none;
 }
-.stick[hidden] { display: none; }
-.stick__pad,
-.stick__fire { pointer-events: auto; touch-action: none; }
-
+.stick { display: grid; justify-items: center; gap: 0.3rem; }
 .stick__pad {
   position: relative;
-  width: 118px;
-  height: 118px;
+  width: 122px;
+  height: 122px;
   border-radius: 50%;
   background: rgba(15, 24, 19, 0.5);
   border: 2px solid var(--edge);
+  pointer-events: auto;
+  touch-action: none;   /* or the browser scrolls the page instead of steering */
 }
+/* The firing stick is the loud one: it reads as a trigger, not a second rudder. */
+.stick__pad--fire { border-color: var(--ink-one); background: rgba(240, 66, 107, 0.14); }
 .stick__knob {
   position: absolute;
   inset: 50% auto auto 50%;
-  width: 46px;
-  height: 46px;
-  margin: -23px 0 0 -23px;
+  width: 48px;
+  height: 48px;
+  margin: -24px 0 0 -24px;
   border-radius: 50%;
   background: var(--blend);
   border: 2px solid var(--bark);
 }
-.stick__fire {
-  width: 84px;
-  height: 84px;
-  border-radius: 50%;
+.stick__pad--fire .stick__knob { background: var(--ink-one); }
+.stick__tag {
   font-family: var(--mono);
-  font-size: 0.8rem;
-  letter-spacing: 0.1em;
-  color: #2a0812;
-  background: var(--ink-one);
-  border: 2px solid var(--bark);
+  font-size: 0.6rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
 }
-.stick__fire:active { transform: scale(0.94); }
+
+/* --- turn your phone ---------------------------------------------------- */
+.arena__rotate {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.5rem;
+  text-align: center;
+  padding: 1.2rem;
+  background: rgba(15, 24, 19, 0.94);
+  z-index: 5;
+}
+/* A pixel phone, drawn in borders — one more thing that is not an icon font. */
+.rotate-glyph {
+  width: 34px;
+  height: 56px;
+  border: 3px solid var(--blend);
+  border-radius: 4px;
+  transform: rotate(-24deg);
+}
 
 @media (max-width: 480px) {
-  .stick__pad { width: 96px; height: 96px; }
-  .stick__knob { width: 38px; height: 38px; margin: -19px 0 0 -19px; }
-  .stick__fire { width: 70px; height: 70px; }
+  .stick__pad { width: 100px; height: 100px; }
+  .stick__knob { width: 40px; height: 40px; margin: -20px 0 0 -20px; }
   .arena-hud__side { min-width: 84px; }
 }
+
+/* --- immersive (full screen) --------------------------------------------
+   The whole document goes full screen rather than just the canvas, so the
+   floating chat stays reachable mid-duel. Everything that is not the sky gets
+   out of the way. */
+body.is-immersive .topbar { display: none; }
+body.is-immersive main.shell { width: 100%; padding: 0; }
+body.is-immersive .arena {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+  z-index: 40;
+}
+/* Letterbox rather than stretch: the sky is 16:9 and must stay 16:9. */
+body.is-immersive .arena canvas {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(100vw, calc(100dvh * 16 / 9));
+  height: min(100dvh, calc(100vw * 9 / 16));
+}
+body.is-immersive .dock { z-index: 60; }
 
 /* =========================================================================
    Floating chat dock + screen blasts

@@ -11,6 +11,10 @@ export function mountNumberDuel({ root, bus, socket, bootstrap }) {
     theirs: root.querySelector('[data-nd="theirs"]'),
     lockForm: root.querySelector('[data-nd="lock"]'),
     guessForm: root.querySelector('[data-nd="guess"]'),
+    verdicts: root.querySelector('[data-nd="verdicts"]'),
+    ask: root.querySelector('[data-nd="ask"]'),
+    assist: root.querySelector('[data-nd="assist"]'),
+    assistHint: root.querySelector('[data-nd="assist-hint"]'),
   };
   let current = bootstrap;
 
@@ -31,6 +35,39 @@ export function mountNumberDuel({ root, bus, socket, bootstrap }) {
     input.value = '';
     input.focus();
   });
+
+  // With assist on there is no verdict to record: you send the guess and the
+  // machine answers.
+  els.ask?.addEventListener('click', () => {
+    const input = els.guessForm.querySelector('input');
+    socket.send('match.action', {
+      match: current.id, action: 'attempt', payload: { value: input.value },
+    });
+    input.value = '';
+    input.focus();
+  });
+
+  els.assist?.addEventListener('click', () => {
+    const mine = Boolean(current.state?.assist_votes?.[String(current.you)]);
+    socket.send('match.action', { match: current.id, action: 'assist', payload: { on: !mine } });
+  });
+
+  function renderAssist(state) {
+    if (!els.assist) return;
+    const mine = Boolean(state.assist_votes?.[String(current.you)]);
+    const on = Boolean(state.assist);
+    els.assist.setAttribute('aria-pressed', String(mine));
+    els.assist.textContent = on
+      ? 'Machine assistante : active'
+      : (mine ? 'Machine assistante : en attente de ton duo' : 'Machine assistante');
+    if (els.verdicts) els.verdicts.hidden = on;
+    if (els.ask) els.ask.hidden = !on;
+    if (els.assistHint) {
+      els.assistHint.textContent = on
+        ? "C'est la machine qui répond plus haut ou plus bas."
+        : 'Ton duo te répond de vive voix, tu inscris sa réponse.';
+    }
+  }
 
   root.querySelector('[data-nd="undo"]')?.addEventListener('click', () =>
     socket.send('match.action', { match: current.id, action: 'undo', payload: {} }));
@@ -97,6 +134,7 @@ export function mountNumberDuel({ root, bus, socket, bootstrap }) {
     });
     root.querySelector('[data-nd="reveal"]').hidden = !(lanes[mineId].closed && !lanes[mineId].revealed);
     root.querySelector('[data-nd="concede"]').hidden = !state.state.started || lanes[theirId].closed;
+    renderAssist(state.state);
   }
 
   bus.on('match.state', (state) => { if (state.id === current.id) render(state); });
