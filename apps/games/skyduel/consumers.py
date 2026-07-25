@@ -29,12 +29,12 @@ class ArenaConsumer(AsyncWebsocketConsumer):
             return
 
         self.match_id = int(self.scope["url_route"]["kwargs"]["match_id"])
-        ok, player_ids = await self._authorize()
+        ok, player_ids, map_name = await self._authorize()
         if not ok:
             await self.close(code=4403)
             return
 
-        self.session = manager.session(self.match_id, player_ids)
+        self.session = manager.session(self.match_id, player_ids, map_name=map_name)
         self.session.subscribers.add(self)
         await self.accept()
         await self.send_control("arena.hello", {"you": self.user.pk})
@@ -109,10 +109,11 @@ class ArenaConsumer(AsyncWebsocketConsumer):
 
     @database_sync_to_async
     def _authorize(self):
+        """Membership check plus the one bit of match config the sim needs."""
         couple = get_active_couple(self.user)
         if couple is None:
-            return False, []
+            return False, [], None
         match = Match.objects.filter(pk=self.match_id, couple=couple).first()
         if match is None:
-            return False, []
-        return True, [u.pk for u in couple.members()]
+            return False, [], None
+        return True, [u.pk for u in couple.members()], (match.config or {}).get("map")

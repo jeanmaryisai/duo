@@ -406,3 +406,137 @@ ul[id^="id_"] label { display: inline-flex; align-items: center; gap: 0.4rem; cu
     transition-duration: 0.001ms !important;
   }
 }
+
+/* =========================================================================
+   Arena HUD, thumb stick and pixel chrome
+   The dogfight is played on phones, so the controls are part of the layout
+   rather than an afterthought bolted on for small screens.
+   ========================================================================= */
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border: 1px solid var(--edge);
+  border-radius: 100px;
+  padding: 0.3rem 0.7rem;
+}
+
+/* Device-specific copy: a laptop should not be told about thumbs. */
+.show-touch { display: none; }
+@media (hover: none), (pointer: coarse) {
+  .hide-touch { display: none; }
+  .show-touch { display: inline-flex; }
+}
+
+/* --- HUD --------------------------------------------------------------- */
+.arena-hud {
+  position: absolute;
+  inset: 0.6rem 0.6rem auto;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  pointer-events: none;
+  font-family: var(--mono);
+}
+.arena-hud__side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 108px;
+}
+.arena-hud__side:last-child { align-items: flex-end; }
+.arena-hud__lives {
+  color: var(--who);
+  font-size: 0.95rem;
+  letter-spacing: 0.16em;
+  line-height: 1;
+}
+.arena-hud__hp {
+  display: block;
+  width: 100%;
+  height: 6px;
+  background: rgba(242, 237, 224, 0.14);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.arena-hud__hp i {
+  display: block;
+  height: 100%;
+  background: var(--who);
+  transition: width 120ms linear;
+}
+.arena-hud__fx { display: flex; gap: 3px; flex-wrap: wrap; }
+
+.fx-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  font-style: normal;
+  color: #2b2100;
+  background: var(--blend);
+  border-radius: 3px;
+}
+.fx-badge.is-curse { background: #b06cf0; color: #1a0a2b; }
+
+.grid--legend { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.35rem 1rem; }
+.grid--legend p { margin: 0; display: flex; align-items: center; gap: 0.5rem; color: var(--muted); }
+
+/* --- thumb stick ------------------------------------------------------- */
+.stick {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 0.9rem;
+  pointer-events: none;
+}
+.stick[hidden] { display: none; }
+.stick__pad,
+.stick__fire { pointer-events: auto; touch-action: none; }
+
+.stick__pad {
+  position: relative;
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  background: rgba(15, 24, 19, 0.5);
+  border: 2px solid var(--edge);
+}
+.stick__knob {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 46px;
+  height: 46px;
+  margin: -23px 0 0 -23px;
+  border-radius: 50%;
+  background: var(--blend);
+  border: 2px solid var(--bark);
+}
+.stick__fire {
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.1em;
+  color: #2a0812;
+  background: var(--ink-one);
+  border: 2px solid var(--bark);
+}
+.stick__fire:active { transform: scale(0.94); }
+
+@media (max-width: 480px) {
+  .stick__pad { width: 96px; height: 96px; }
+  .stick__knob { width: 38px; height: 38px; margin: -19px 0 0 -19px; }
+  .stick__fire { width: 70px; height: 70px; }
+  .arena-hud__side { min-width: 84px; }
+}

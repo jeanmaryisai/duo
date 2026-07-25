@@ -77,10 +77,12 @@ class ArenaManager:
     def __init__(self) -> None:
         self._sessions: dict[int, ArenaSession] = {}
 
-    def session(self, match_id: int, player_ids: list[int]) -> ArenaSession:
+    def session(self, match_id: int, player_ids: list[int], map_name: str | None = None) -> ArenaSession:
         session = self._sessions.get(match_id)
         if session is None or session.arena.finished:
-            session = ArenaSession(match_id=match_id, arena=Arena(player_ids))
+            session = ArenaSession(
+                match_id=match_id, arena=Arena(player_ids, map_name=map_name)
+            )
             self._sessions[match_id] = session
         return session
 

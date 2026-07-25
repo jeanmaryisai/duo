@@ -5,27 +5,56 @@
   <section class="stack">
     <div class="row">
       <h2 style="margin:0">Duel aérien</h2>
-      <span class="turn turn--yours">← → tourner · ↑ pousser · espace tirer</span>
+      <span class="pill mono">{{ spec.mode_label|default:match.mode }}</span>
+      <span class="pill mono hide-touch">← → tourner · ↑ pousser · espace tirer</span>
+      <span class="pill mono show-touch">Pointe où voler · tire du pouce</span>
     </div>
+
     <div class="arena">
       <canvas data-arena></canvas>
-      <div class="arena__hud">
-        <span>{{ user.short_name }}</span>
-        <span>{% if partner %}{{ partner.short_name }}{% else %}—{% endif %}</span>
-      </div>
+      <div class="arena-hud" data-arena-hud></div>
+
       {% comment %}
-      Driven by arena.waiting / arena.result: the sky is never just a dead
-      black box with no explanation.
+      Driven by arena.waiting / arena.result: the sky is never a dead black box
+      with no explanation.
       {% endcomment %}
       <div class="arena__veil" data-arena-veil>
         <strong>Connexion au ciel…</strong>
         <p class="muted" style="margin:0">Un instant.</p>
       </div>
+
+      {% comment %}
+      Thumb controls. Hidden unless the device is actually touch — a laptop keeps
+      the keyboard and gets no fake joystick.
+      {% endcomment %}
+      <div class="stick" data-stick hidden>
+        <div class="stick__pad" data-stick-pad>
+          <i class="stick__knob" data-stick-knob></i>
+        </div>
+        <button type="button" class="stick__fire" data-stick-fire aria-label="Tirer">TIR</button>
+      </div>
     </div>
-    <p class="muted">
-      Le ciel boucle : sortir par la droite, c'est revenir par la gauche.
-      Sept touches gagnent la manche. Le duel démarre tout seul dès que vous êtes deux.
-    </p>
+
+    <div class="row">
+      <span class="muted">3 vies chacun. Plus de vies, partie terminée.</span>
+    </div>
+
+    <details class="card card--shared">
+      <summary>Bonus &amp; malédictions</summary>
+      <div class="grid grid--legend">
+        <p><i class="fx-badge">S</i> Bouclier — encaisse une balle</p>
+        <p><i class="fx-badge">R</i> Tir rapide</p>
+        <p><i class="fx-badge">W</i> Triple tir</p>
+        <p><i class="fx-badge">&gt;</i> Turbo</p>
+        <p><i class="fx-badge">+</i> Réparation</p>
+        <p><i class="fx-badge is-curse">~</i> Commandes inversées</p>
+        <p><i class="fx-badge is-curse">Z</i> Moteur lourd</p>
+        <p><i class="fx-badge is-curse">X</i> Canon enrayé</p>
+      </div>
+      <p class="dim" style="margin:.5rem 0 0">
+        Les violets sont des malédictions — à éviter, pas à ramasser.
+      </p>
+    </details>
   </section>
 
   {% include "partials/chat.html" %}
@@ -41,6 +70,8 @@
     mountSkyDuel({
       canvas: document.querySelector('[data-arena]'),
       veil: document.querySelector('[data-arena-veil]'),
+      hud: document.querySelector('[data-arena-hud]'),
+      stick: document.querySelector('[data-stick]'),
       matchId: {{ match.id }},
       you: {{ user.pk }},
     });

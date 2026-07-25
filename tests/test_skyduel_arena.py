@@ -16,7 +16,6 @@ from channels.db import database_sync_to_async
 
 from apps.games.core.services import create_match
 from apps.games.skyduel import arena_manager
-from apps.games.skyduel.sim import ROUND_KILLS
 from tests.support import (
     acreate_complete_couple,
     arena_communicator,
@@ -94,10 +93,10 @@ async def test_two_pilots_start_the_sim_and_the_result_settles():
     t2_frame = await recv_until(comm_a, "arena.tick", predicate=lambda p: p.get("t", 0) > t1)
     assert t2_frame["payload"]["t"] > t1
 
-    # Force a decided round: hand A the winning tally and let the loop detect it.
+    # Force a decided round: a round ends when someone runs out of lives, so
+    # take B's last one and let the loop detect it.
     session = arena_manager.manager._sessions[match.pk]
-    session.arena.planes[b.pk].kills = 0
-    session.arena.planes[a.pk].kills = ROUND_KILLS
+    session.arena.planes[b.pk].lives = 0
 
     result = await _first_result(comm_a, comm_b)
     assert result is not None, "no arena.result reached either pilot"

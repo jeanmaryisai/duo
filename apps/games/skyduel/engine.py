@@ -13,14 +13,26 @@ MODES = (
     GameMode(
         slug="duel",
         label="Duel",
-        description="Sept touches. Le ciel s'enroule sur lui-même : sortir à droite, c'est revenir à gauche.",
-        config={"target_kills": 7},
+        description="Trois vies chacun, ciel ouvert. Bonus et malédictions tombent en vol.",
+        config={"map": "ciel-ouvert"},
     ),
     GameMode(
-        slug="tranquille",
-        label="Tranquille",
-        description="Trois touches, cadence de tir plus lente. Pour parler en même temps.",
-        config={"target_kills": 3, "slow": True},
+        slug="piliers",
+        label="Les piliers",
+        description="Quatre tours au milieu du ciel. Les balles s'y écrasent, les avions aussi.",
+        config={"map": "les-piliers"},
+    ),
+    GameMode(
+        slug="lune",
+        label="La lune",
+        description="Une seule grosse masse au centre. Tournez autour, ou dedans.",
+        config={"map": "la-lune"},
+    ),
+    GameMode(
+        slug="asteroides",
+        label="Astéroïdes",
+        description="Un champ de cailloux. Vol en slalom, tir à l'aveugle.",
+        config={"map": "asteroides"},
     ),
 )
 
