@@ -540,3 +540,124 @@ ul[id^="id_"] label { display: inline-flex; align-items: center; gap: 0.4rem; cu
   .stick__fire { width: 70px; height: 70px; }
   .arena-hud__side { min-width: 84px; }
 }
+
+/* =========================================================================
+   Floating chat dock + screen blasts
+   On a phone the game needs the whole screen, so the conversation hovers over
+   it in a corner instead of taking a column in the page.
+   ========================================================================= */
+
+.dock { position: fixed; right: 1rem; bottom: 1rem; z-index: 50; }
+
+.dock__toggle {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--blend);
+  border: 3px solid var(--bark);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+.dock__toggle:hover { background: var(--blend); transform: translateY(-2px); }
+
+/* A pixel speech bubble, drawn in CSS so there is no image to load. */
+.dock__icon {
+  display: block;
+  width: 26px;
+  height: 20px;
+  margin: 0 auto;
+  background: var(--bark);
+  box-shadow:
+    0 4px 0 0 var(--bark),      /* tail */
+    -6px 22px 0 -4px var(--bark);
+  clip-path: polygon(0 0, 100% 0, 100% 75%, 38% 75%, 22% 100%, 22% 75%, 0 75%);
+}
+.dock__badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--paper);
+  background: var(--ink-one);
+  border: 2px solid var(--bark);
+  border-radius: 100px;
+}
+
+.dock__panel {
+  position: absolute;
+  right: 0;
+  bottom: 70px;
+  width: min(360px, calc(100vw - 2rem));
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.85rem;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-left: 4px solid var(--blend);
+  border-radius: var(--radius);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+}
+.dock__head { display: flex; align-items: center; justify-content: space-between; }
+.dock__close {
+  width: 28px; height: 28px; padding: 0;
+  font-size: 1.1rem; line-height: 1;
+  background: transparent; color: var(--muted); border: 1px solid var(--edge);
+  border-radius: var(--radius-sm);
+}
+.dock__close:hover { background: var(--surface-hi); color: var(--paper); }
+
+/* The log lives inside the dock now, so it sizes to the panel. */
+.dock__panel .chat__log {
+  height: min(46vh, 340px);
+  flex: none;
+}
+
+/* --- blast bar --------------------------------------------------------- */
+.blast-bar { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+.blast-bar__btn {
+  width: 34px;
+  height: 30px;
+  padding: 0;
+  font-family: var(--mono);
+  font-size: 0.95rem;
+  color: var(--bark);
+  background: var(--blend);
+  border: 2px solid var(--bark);
+  border-radius: 4px;
+}
+.blast-bar__btn:hover { background: #fff; }
+
+/* --- full-screen blast field ------------------------------------------ */
+.blast-field {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 70;
+  image-rendering: pixelated;
+}
+
+/* A short, bounded shake. Not a loop: it is added, then removed. */
+@keyframes duo-shake {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-6px, 3px); }
+  40% { transform: translate(5px, -4px); }
+  60% { transform: translate(-4px, -3px); }
+  80% { transform: translate(4px, 4px); }
+}
+body.is-shaking { animation: duo-shake 0.5s steps(5, end) 1; }
+
+@media (max-width: 480px) {
+  .dock { right: 0.75rem; bottom: 0.75rem; }
+  .dock__panel { bottom: 66px; }
+  .dock__panel .chat__log { height: 40vh; }
+}

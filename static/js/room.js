@@ -5,6 +5,7 @@ import { RoomSocket } from './socket.js';
 import { Mascot } from './mascot.js';
 import { Line } from './line.js';
 import { mountChat, mountFloaters } from './chat.js';
+import { mountBlasts } from './blast.js';
 
 // Resolved hexes, not var(--…): the mascot sprite engine writes pixels into a
 // canvas and cannot resolve a CSS custom property. Kept in step with duo.css.
@@ -135,6 +136,9 @@ export function bootRoom({ stageEl, chatEl, you }) {
     button.addEventListener('click', () => socket.send('mascot.invite', { name: button.dataset.duet }));
   });
 
+  // Blasts are page-wide, so they mount even on a page with no chat dock.
+  bus.you = you;
+  mountBlasts(bus);
   if (chatEl) {
     mountChat({ root: chatEl, socket, bus, you, names });
     mountFloaters(bus);

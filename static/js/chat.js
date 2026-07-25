@@ -1,5 +1,13 @@
-/* Chat view. Owns the DOM under .chat and nothing else. */
+/* Chat view. Owns the DOM under the floating dock and nothing else. */
 import { prefersReducedMotion } from './bus.js';
+import { BLASTS, BLAST_LABEL } from './blast.js';
+
+// Pixel glyphs instead of emoji for the blast buttons, so the controls match
+// the rest of the art. The emote bar keeps real emoji — those are messages the
+// two of them send each other, not chrome.
+const BLAST_GLYPH = {
+  hearts: '♥', confetti: '▚', storm: '☂', stars: '✦', kiss: '❥', shake: '≋',
+};
 
 const EMOTES = ['❤️', '😂', '🥺', '🔥', '👏', '😭', '😘', '🤨', '🎉', '💀'];
 
@@ -8,7 +16,48 @@ export function mountChat({ root, socket, bus, you, names }) {
   const input = root.querySelector('[data-chat="input"]');
   const send = root.querySelector('[data-chat="send"]');
   const bar = root.querySelector('.emote-bar');
+  const blastBar = root.querySelector('[data-blast-bar]');
+  const toggle = root.querySelector('[data-chat="toggle"]');
+  const panel = root.querySelector('[data-chat="panel"]');
+  const closeBtn = root.querySelector('[data-chat="close"]');
+  const unread = root.querySelector('[data-chat="unread"]');
   const seen = new Map();
+  let open = false;
+  let missed = 0;
+
+  /* --- open / close ---------------------------------------------------- */
+  function setOpen(next) {
+    open = next;
+    if (panel) panel.hidden = !next;
+    toggle?.setAttribute('aria-expanded', String(next));
+    toggle?.setAttribute('aria-label', next ? 'Fermer le fil' : 'Ouvrir le fil');
+    if (next) {
+      missed = 0;
+      paintUnread();
+      log.scrollTop = log.scrollHeight;
+      input?.focus();
+    }
+  }
+  function paintUnread() {
+    if (!unread) return;
+    unread.textContent = String(missed);
+    unread.hidden = missed === 0;
+  }
+  toggle?.addEventListener('click', () => setOpen(!open));
+  closeBtn?.addEventListener('click', () => setOpen(false));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) setOpen(false); });
+
+  /* --- blasts ---------------------------------------------------------- */
+  BLASTS.forEach((name) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'blast-bar__btn';
+    button.textContent = BLAST_GLYPH[name] || '*';
+    button.title = BLAST_LABEL[name] || name;
+    button.setAttribute('aria-label', BLAST_LABEL[name] || name);
+    button.addEventListener('click', () => socket.send('room.blast', { name }));
+    blastBar?.appendChild(button);
+  });
 
   EMOTES.forEach((emoji) => {
     const button = document.createElement('button');
@@ -78,7 +127,11 @@ export function mountChat({ root, socket, bus, you, names }) {
     const stick = atBottom();
     render(message);
     if (stick) log.scrollTop = log.scrollHeight;
-    if (message.author !== you) bus.emit('room.incoming', message);
+    if (message.author !== you) {
+      bus.emit('room.incoming', message);
+      // Collapsed dock: count what they missed so the bubble can say so.
+      if (!open) { missed += 1; paintUnread(); }
+    }
     if (message.kind === 'emote') bus.emit('room.floater', { emoji: message.body, mine: message.author === you });
   });
 }

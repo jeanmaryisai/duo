@@ -27,4 +27,4 @@ def get(kind: str) -> Handler | None:
 
 
 def load_handlers() -> None:
-    from . import chat, mascot, match, presence  # noqa: F401
+    from . import blast, chat, mascot, match, presence  # noqa: F401

@@ -1,9 +1,35 @@
-<section class="card card--shared chat" data-chat-root>
-  <div class="eyebrow">Le fil</div>
-  <div class="chat__log"></div>
-  <div class="emote-bar"></div>
-  <div class="chat__composer">
-    <input type="text" data-chat="input" placeholder="Écris-lui quelque chose" autocomplete="off" maxlength="2000">
-    <button type="button" data-chat="send">Envoyer</button>
-  </div>
-</section>
+{% comment %}
+The chat is a floating dock, not a column in the page: on a phone the game
+needs the screen, and the conversation should hover over it. Collapsed it is a
+single bubble button with an unread count; open it is a panel anchored to the
+same corner.
+{% endcomment %}
+<div class="dock" data-chat-root>
+  <button type="button" class="dock__toggle" data-chat="toggle"
+          aria-expanded="false" aria-label="Ouvrir le fil">
+    <span class="dock__icon" aria-hidden="true"></span>
+    <span class="dock__badge" data-chat="unread" hidden>0</span>
+  </button>
+
+  <section class="dock__panel" data-chat="panel" hidden>
+    <header class="dock__head">
+      <span class="eyebrow" style="margin:0">Le fil</span>
+      <button type="button" class="dock__close" data-chat="close" aria-label="Fermer">×</button>
+    </header>
+
+    <div class="chat__log"></div>
+
+    {% comment %}
+    Quick reactions that take over both screens. Distinct from the emotes
+    below, which are messages that stay in the log.
+    {% endcomment %}
+    <div class="blast-bar" data-blast-bar></div>
+    <div class="emote-bar"></div>
+
+    <div class="chat__composer">
+      <input type="text" data-chat="input" placeholder="Écris-lui quelque chose"
+             autocomplete="off" maxlength="2000">
+      <button type="button" data-chat="send">Envoyer</button>
+    </div>
+  </section>
+</div>
