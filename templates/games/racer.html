@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Course · Duo{% endblock %}
+{% block content %}
+  <section class="stack">
+    <div class="row">
+      <h2 style="margin:0">Course</h2>
+      <span class="pill mono">{{ spec.mode_label|default:match.mode }}</span>
+      <span class="pill mono hide-touch">← → tourner · ↑ accélérer · ↓ freiner</span>
+      <span class="pill mono show-touch">Volant à gauche · gaz et frein à droite</span>
+      <button type="button" class="btn-ghost" data-race-fullscreen>Plein écran</button>
+    </div>
+
+    <div class="arena">
+      <canvas data-race></canvas>
+      <div class="arena-hud" data-race-hud></div>
+
+      <div class="arena__veil" data-race-veil>
+        <strong>Sur la grille…</strong>
+        <p class="muted" style="margin:0">Un instant.</p>
+      </div>
+
+      <div class="arena__rotate" data-race-rotate hidden>
+        <i class="rotate-glyph" aria-hidden="true"></i>
+        <strong>Tourne ton téléphone</strong>
+        <p class="muted" style="margin:0">La course se joue à l'horizontale.</p>
+      </div>
+
+      {% comment %}
+      A wheel and two pedals. A car needs no aiming, so the right thumb gets
+      buttons rather than a second stick.
+      {% endcomment %}
+      <div class="pads" data-race-pads hidden>
+        <div class="stick stick--left">
+          <div class="stick__pad" data-stick="wheel"><i class="stick__knob" data-knob></i></div>
+          <span class="stick__tag">volant</span>
+        </div>
+        <div class="pedals">
+          <button type="button" class="pedal pedal--brake" data-pedal="brake" aria-label="Freiner">FREIN</button>
+          <button type="button" class="pedal pedal--gas" data-pedal="gas" aria-label="Accélérer">GAZ</button>
+        </div>
+      </div>
+    </div>
+
+    <p class="muted">
+      Les plaques dorées donnent un turbo. Hors de la piste, ça freine tout seul —
+      et vous pouvez vous pousser dans les virages.
+    </p>
+  </section>
+
+  {% include "partials/chat.html" %}
+
+  <script type="module">
+    import { bootRoom } from "{% static 'js/room.js' %}";
+    import { mountRacer } from "{% static 'js/games/racer.js' %}";
+    bootRoom({
+      stageEl: document.querySelector('[data-stage]'),
+      chatEl: document.querySelector('[data-chat-root]'),
+      you: {{ user.pk }},
+    });
+    mountRacer({
+      canvas: document.querySelector('[data-race]'),
+      veil: document.querySelector('[data-race-veil]'),
+      rotate: document.querySelector('[data-race-rotate]'),
+      hud: document.querySelector('[data-race-hud]'),
+      pads: document.querySelector('[data-race-pads]'),
+      fullscreen: document.querySelector('[data-race-fullscreen]'),
+      matchId: {{ match.id }},
+      you: {{ user.pk }},
+    });
+  </script>
+{% endblock %}

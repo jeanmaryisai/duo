@@ -96,7 +96,7 @@ async def test_two_pilots_start_the_sim_and_the_result_settles():
     # Force a decided round: a round ends when someone runs out of lives, so
     # take B's last one and let the loop detect it.
     session = arena_manager.manager._sessions[match.pk]
-    session.arena.planes[b.pk].lives = 0
+    session.sim.planes[b.pk].lives = 0
 
     result = await _first_result(comm_a, comm_b)
     assert result is not None, "no arena.result reached either pilot"

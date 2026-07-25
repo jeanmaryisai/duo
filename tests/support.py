@@ -15,6 +15,7 @@ from channels.testing import WebsocketCommunicator
 from apps.accounts.models import User
 from apps.couples.models import Couple, Membership
 from apps.games.core.models import Match, MatchScore
+from apps.games.racer.consumers import RaceConsumer
 from apps.games.skyduel.consumers import ArenaConsumer
 from apps.realtime.consumers import RoomConsumer
 
@@ -72,11 +73,19 @@ def room_communicator(user) -> WebsocketCommunicator:
     return comm
 
 
-def arena_communicator(user, match_id: int) -> WebsocketCommunicator:
-    comm = WebsocketCommunicator(ArenaConsumer.as_asgi(), f"/ws/arena/{match_id}/")
+def _sim_communicator(consumer, path: str, user, match_id: int) -> WebsocketCommunicator:
+    comm = WebsocketCommunicator(consumer.as_asgi(), f"/ws/{path}/{match_id}/")
     comm.scope["user"] = user
     comm.scope["url_route"] = {"kwargs": {"match_id": match_id}}
     return comm
+
+
+def arena_communicator(user, match_id: int) -> WebsocketCommunicator:
+    return _sim_communicator(ArenaConsumer, "arena", user, match_id)
+
+
+def race_communicator(user, match_id: int) -> WebsocketCommunicator:
+    return _sim_communicator(RaceConsumer, "race", user, match_id)
 
 
 async def connect(comm) -> None:

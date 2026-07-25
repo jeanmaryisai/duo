@@ -728,6 +728,24 @@ input.worded {
   color: var(--dim);
 }
 
+/* A car needs no aiming, so its right thumb gets pedals instead of a stick. */
+.pedals { display: flex; align-items: flex-end; gap: 0.6rem; }
+.pedal {
+  pointer-events: auto;
+  touch-action: none;
+  border-radius: 50%;
+  border: 2px solid var(--bark);
+  font: 400 0.62rem "Press Start 2P", var(--mono);
+}
+.pedal--gas { width: 96px; height: 96px; background: var(--ink-two); color: #06210e; }
+.pedal--brake { width: 72px; height: 72px; background: var(--ink-one); color: #2a0812; }
+.pedal:active { transform: scale(0.94); }
+
+@media (max-width: 480px) {
+  .pedal--gas { width: 82px; height: 82px; }
+  .pedal--brake { width: 62px; height: 62px; }
+}
+
 /* --- turn your phone ---------------------------------------------------- */
 .arena__rotate {
   position: absolute;

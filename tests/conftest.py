@@ -34,26 +34,32 @@ def in_memory_channel_layer(settings):
 
 
 @pytest.fixture(autouse=True)
-async def isolate_arena_sessions():
-    """The skyduel arena manager is a process-global singleton. Clear its
-    session registry around every test so an arena from one test can never be
+async def isolate_sim_sessions():
+    """Every realtime game keeps its live sessions in a process-global manager.
+    Clear all of them around every test so a session from one test can never be
     reused by another (SQLite may hand back the same match primary key).
 
-    This fixture is async on purpose: its teardown then runs *inside* the
-    test's still-open event loop, so a running arena task can be cancelled
-    **and awaited**. A sync fixture tears down after pytest-asyncio has closed
-    the loop, where `cancel()` raises "Event loop is closed" and the abandoned
-    task later prints "Task was destroyed but it is pending!" at shutdown.
-    """
-    from apps.games.skyduel import arena_manager
+    `MANAGERS` is walked rather than naming skyduel and racer one at a time, so
+    a future realtime game is isolated without touching this file.
 
-    arena_manager.manager._sessions.clear()
+    This fixture is async on purpose: its teardown then runs *inside* the
+    test's still-open event loop, so a running task can be cancelled **and
+    awaited**. A sync fixture tears down after pytest-asyncio has closed the
+    loop, where `cancel()` raises "Event loop is closed" and the abandoned task
+    later prints "Task was destroyed but it is pending!" at shutdown.
+    """
+    # Imported here, not at module scope: Django apps must be loaded first.
+    from apps.games.core.realtime import MANAGERS
+
+    for manager in MANAGERS:
+        manager._sessions.clear()
     yield
-    for session in list(arena_manager.manager._sessions.values()):
-        task = session.task
-        if task is None or task.done():
-            continue
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task  # let the cancellation actually land before we move on
-    arena_manager.manager._sessions.clear()
+    for manager in MANAGERS:
+        for session in list(manager._sessions.values()):
+            task = session.task
+            if task is None or task.done():
+                continue
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task  # let the cancellation actually land before moving on
+        manager._sessions.clear()
