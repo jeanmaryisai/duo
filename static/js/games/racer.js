@@ -256,12 +256,20 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
       ctx.fillRect(snap(x) - PX, snap(y) - PX, 2 * PX, 2 * PX);
     });
 
-    // Start line: a checkered bar across the track at checkpoint 0.
+    // Start line: a checkered bar laid *across* the track, so it has to be
+    // rotated to the track's heading — drawn axis-aligned it would run parallel
+    // to the racing line anywhere the circuit is not horizontal.
     const [sx, sy] = state.checkpoints[0];
-    for (let i = -4; i < 4; i += 1) {
+    const [nx, ny] = line[1];
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(Math.atan2(ny - sy, nx - sx));
+    const squares = Math.ceil(state.half / (5 * PX));
+    for (let i = -squares; i < squares; i += 1) {
       ctx.fillStyle = i % 2 ? KERB_A : '#111a15';
-      ctx.fillRect(snap(sx - 4 * PX), snap(sy + i * 5 * PX), 8 * PX, 5 * PX);
+      ctx.fillRect(-4 * PX, i * 5 * PX, 8 * PX, 5 * PX);
     }
+    ctx.restore();
 
     state.pads.forEach(([x, y]) => {
       ctx.fillStyle = PAD;

@@ -352,7 +352,10 @@ input.worded {
 /* --- pixel pads (Miroir) ------------------------------------------------ */
 .grid--pads { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
 .pad {
-  width: 100%;
+  /* Capped: while only one panel is on screen the grid collapses to a single
+     column, and an uncapped square canvas would fill the whole page. */
+  width: min(100%, 440px);
+  margin-inline: auto;
   aspect-ratio: 1;
   display: block;
   background: var(--bark);
