@@ -1,170 +1,241 @@
-# Idées de jeux — à deux, au téléphone
+# Idées de jeux
 
-Contraintes que chaque idée respecte : **exactement deux joueurs**, chacun sur
-**son téléphone**, **en appel vocal**, aucun contenu à fournir (pas de banque de
-mots ni de quiz), dessinable en **pixel art**, et ça tient dans le contrat
-moteur existant (voir `CLAUDE.md`). Rien ici ne recycle Nombre juste, Code
-secret ou Duel aérien.
+Contraintes que chaque idée respecte : chacun sur **son téléphone**, **en appel
+vocal**, aucun contenu à fournir (pas de banque de mots ni de quiz), dessinable
+en **pixel art**, et ça tient dans le contrat moteur existant (voir
+`CLAUDE.md`).
 
 L'atout de duo, c'est que **les deux écrans peuvent montrer des choses
-différentes**. Les meilleures idées ci-dessous s'appuient là-dessus.
+différentes**. Presque toutes les bonnes idées ci-dessous s'appuient là-dessus.
 
 ---
 
-## 1. Désamorçage — coopératif, temps réel ★ recommandé
+## Ce qui est déjà construit
 
-**Le pitch.** Une bombe entre vous deux : l'un la voit, l'autre a le manuel. Ni
-l'un ni l'autre ne peut gagner seul, et il reste quatre minutes.
+| Jeu | Genre | Coop ? |
+|---|---|---|
+| Nombre juste | déduction | non |
+| Code secret (chiffres **et** mots) | déduction | non |
+| Duel aérien | action temps réel | non |
+| **Miroir** | expression / langage | non |
+| **Désamorçage** | asymétrique, chrono | **oui** |
+| **Lancer franc** | précision | non |
+| **Disques** | adresse, tour par tour | non |
+| **Course** | pilotage temps réel | non |
 
-**Une manche.** Écran A : un boîtier pixel avec des fils de couleur, des
-interrupteurs, un afficheur. Écran B : les règles — « coupe le fil bleu sauf
-s'il y a plus de deux voyants allumés, dans ce cas… ». A décrit ce qu'il voit,
-B lit et traduit, A agit. Trois erreurs et ça explose. Généré
-procéduralement : aucun contenu à écrire, juste des règles combinables.
-
-**Pourquoi au téléphone.** C'est *le* jeu où la voix est le mécanisme. Sans
-parler, il est littéralement injouable — et le stress fait crier, rire et
-s'engueuler gentiment.
-
-**Technique.** Temps réel léger (pas de simulation physique : un état + un
-chrono). Asymétrie totale : `public_state` renvoie le boîtier à A et le manuel
-à B. C'est exactement ce que le moteur sait déjà faire.
-
-**Sur téléphone.** Que du tap. Zéro dextérité.
-
-**Coût.** M — le risque est le générateur de casse-têtes : il doit rester
-toujours solvable. À borner par des tests.
-
-**Pourquoi ce n'est pas l'un des trois.** C'est le premier jeu **coopératif** :
-vous gagnez ou perdez ensemble. Aucun des trois autres ne fait ça.
+Les idées ci-dessous ne recyclent aucun de ces huit.
 
 ---
 
-## 2. Le funambule — précision, temps réel
+# Partie 1 — D'autres jeux où l'on gagne ensemble
 
-**Le pitch.** Ton avatar avance sur un fil. Toi tu gères l'équilibre, ton duo
-gère le vent.
+Désamorçage a ouvert la porte : un seul résultat pour deux. Voici cinq
+coopératifs qui ne se ressemblent pas entre eux.
 
-**Une manche.** A tient l'équilibre au doigt (le personnage penche, on
-compense) sur un parcours pixel. B voit *devant* — les rafales et les obstacles
-qui arrivent, que A ne voit pas — et doit les annoncer à temps. Puis on
-échange. Le meilleur temps cumulé gagne.
+## 1. Le phare ★ recommandé
 
-**Pourquoi au téléphone.** B est littéralement les yeux de A. L'info n'existe
-que dans la voix.
+**Le pitch.** Tu pilotes un bateau dans le brouillard. Ton duo a la carte, mais
+pas le bateau.
 
-**Technique.** Temps réel, serveur autoritaire comme l'arène. Redaction : A ne
-reçoit pas ce qui est à venir, B ne reçoit pas l'état d'équilibre fin.
+**Une manche.** Écran A : la proue, deux secondes de visibilité, une barre et
+une manette de gaz. Écran B : la carte complète des récifs et du chenal — mais
+la position de A n'y est indiquée qu'**une fois toutes les huit secondes**, par
+un point qui s'efface. B doit donc anticiper et parler d'avance : « dans trois
+secondes, tribord toute ». Vous livrez la cargaison avant la marée, ou vous
+vous échouez ensemble.
 
-**Sur téléphone.** Un doigt qui glisse à gauche/droite. Parfait au pouce.
+**Pourquoi ça marche à deux.** L'information est périmée des deux côtés : A
+voit le présent sans le contexte, B voit le contexte sans le présent. Ni
+l'un ni l'autre ne peut décider seul.
 
-**Coût.** M — le feeling de l'équilibre est à régler à la main pour que ce soit
-tendu sans être frustrant.
+**Technique.** Temps réel, sur le harnais partagé (`apps/games/core/realtime.py`)
+— c'est exactement le même moule que la Course. La rédaction : A ne reçoit pas
+la carte, B ne reçoit la position qu'à intervalle fixe.
 
-**Pourquoi ce n'est pas l'un des trois.** C'est de la précision motrice
-asymétrique, pas du tir ni de la déduction.
+**Coût.** M. La géométrie du chenal se génère comme le circuit de la Course.
+
+## 2. La corde
+
+**Le pitch.** Vous êtes encordés. Si l'un tombe, l'autre le retient — ou tombe
+avec lui.
+
+**Une manche.** Deux grimpeurs sur une paroi pixel, un par écran, reliés par
+une corde qui a une longueur maximale. Chacun grimpe à son rythme, mais si
+l'écart dépasse la corde, celui qui traîne est arraché. Les prises se cassent
+après quelques secondes. Il faut donc en permanence négocier : « attends, je
+suis sur une mauvaise prise » / « je ne peux pas, la mienne part ».
+
+**Pourquoi ça marche à deux.** La contrainte est physique et permanente. Vous
+ne pouvez littéralement pas jouer chacun de votre côté.
+
+**Technique.** Temps réel léger : deux positions, une contrainte de distance,
+des prises avec une durée de vie. Le harnais existant suffit.
+
+**Coût.** M.
+
+## 3. Le service
+
+**Le pitch.** Un comptoir, des commandes qui tombent, et vous êtes deux à
+courir.
+
+**Une manche.** Les tickets arrivent sur l'écran de A. Les stations (la
+friteuse, le grill, la boisson) sont sur l'écran de B — et chacune a un temps
+de cuisson : trop tôt c'est cru, trop tard c'est brûlé. A ne voit pas les
+minuteurs, B ne voit pas les commandes. Vous servez le plus de clients possible
+en cinq minutes.
+
+**Pourquoi ça marche à deux.** C'est le seul jeu de la liste où vous allez vous
+couper la parole — et c'est le but.
+
+**Technique.** Tour par tour suffirait, mais le chrono le rend meilleur en
+temps réel. Rien de neuf côté moteur.
+
+**Coût.** M/L — le générateur de commandes doit rester équilibré ; c'est le
+même risque que le générateur de bombes, à borner par des tests.
+
+## 4. Le pont
+
+**Le pitch.** Vous construisez un pont chacun de votre côté. Il faudra bien
+qu'il se rejoigne au milieu.
+
+**Une manche.** Chacun voit sa moitié de ravin et pose des poutres à tour de
+rôle, avec un budget commun. Vous ne voyez **que la dernière colonne** de la
+moitié de l'autre. À la fin, le train traverse : soit il passe, soit il tombe,
+pour vous deux. Le score, c'est le budget restant.
+
+**Pourquoi ça marche à deux.** Il faut se décrire des hauteurs et des angles,
+et se faire confiance sur un chiffre qu'on ne peut pas vérifier.
+
+**Technique.** Tour par tour pur, un `BaseEngine` avec des `@action`, moitié de
+plateau masquée dans `public_state`. Très proche de Miroir.
+
+**Coût.** S/M. Le moins risqué des cinq.
+
+## 5. Les deux clés
+
+**Le pitch.** Un coffre, deux serrures. Il faut tourner **exactement en même
+temps**.
+
+**Une manche.** Chacun a un cadran et une aiguille qui tourne. A voit la
+position de son aiguille mais pas la fenêtre à viser ; B voit la fenêtre de A
+mais pas son aiguille — et réciproquement. Vous devez donc vous compter le
+départ à voix haute, à l'aveugle. Trois serrures de plus en plus serrées.
+
+**Pourquoi ça marche à deux.** C'est du timing verbal pur. « Trois, deux,
+un… » et c'est tout le jeu.
+
+**Coût.** S — le plus rapide à livrer de toute la page.
 
 ---
 
-## 3. Sabotage — intelligence, tour par tour ★ le meilleur rapport qualité/effort
+# Partie 2 — À quatre, pour deux couples
 
-**Le pitch.** Vous construisez la même machine à deux. L'un de vous ment.
+## D'abord, la vérité technique
 
-**Une manche.** Une grille pixel : des tuyaux à raccorder d'un bout à l'autre.
-Chacun voit **la moitié** du plan et pose des pièces à tour de rôle en
-décrivant ce qu'il place. Une fois par partie, chacun a le droit de **mentir
-une seule fois**. À la fin, on lance le fluide : si ça coule, vous marquez tous
-les deux ; sinon, chacun accuse l'autre d'avoir menti à ce coup-là.
+**L'app ne sait pas compter jusqu'à quatre aujourd'hui.** Un `Couple` a
+exactement deux `Membership`, `BaseEngine.opponent_id()` renvoie *l'autre*
+(au singulier), `swap_turn()` alterne entre deux, et le harnais temps réel
+démarre à `len(subscribers) >= 2`.
 
-**Pourquoi au téléphone.** Toute la partie est une conversation où il faut
-décider quand faire confiance. Le mensonge autorisé transforme une coop en
-poker.
+Ce qu'il faudrait, dans l'ordre :
 
-**Technique.** Tour par tour pur — un `BaseEngine` avec des `@action`, moitié de
-grille masquée dans `public_state`. Aucun temps réel.
+1. **Une table.** Soit un modèle `Table` qui regroupe deux `Couple`, soit —
+   plus propre — généraliser `Couple` en `Room` avec N membres et garder
+   « duo » comme le cas N=2. Le second chemin touche plus de fichiers mais
+   supprime la notion de cas particulier au lieu de l'empiler.
+2. **Un ordre de tour** à la place de `swap_turn`/`opponent_id` : une liste
+   d'identifiants et un index. Une quinzaine de lignes dans `engine.py`, plus
+   la mise à jour des huit moteurs existants.
+3. **Des équipes** : `state["teams"]` et un `results()` qui sait rendre deux
+   lignes « win » et deux lignes « loss ». `_settle` sait déjà ne pas inventer
+   de vainqueur quand plusieurs lignes gagnent (c'est ce qui a été fait pour
+   Désamorçage), donc ce morceau-là est déjà en place.
+4. **Le harnais temps réel** : remplacer le `>= 2` codé en dur par le nombre de
+   joueurs attendus.
 
-**Coût.** S/M — la grille est simple, le générateur trivial.
+Compter **une bonne journée** pour les quatre points, avant le premier jeu à
+quatre. Les trois premières idées ci-dessous ne coûtent presque rien **une fois
+ça fait** — c'est le socle qui coûte, pas les jeux.
 
-**Pourquoi ce n'est pas l'un des trois.** Il y a un plateau partagé et une
-mécanique sociale de confiance ; aucun secret numérique à percer.
+## 1. Duel aérien 2 contre 2 ★ le meilleur rapport qualité/effort
 
----
+Le ciel existe déjà, les avions sont déjà une `dict[pid, Plane]`, les
+malédictions et les boîtes mystère sont déjà là. Il manque : une couleur par
+équipe, du tir ami désactivé, et des vies **communes** par équipe (six pour
+deux). Le chantier (`le-chantier`) est déjà la carte faite pour ça — des murs
+partout, donc de la couverture et des angles morts.
 
-## 4. Miroir — créatif, tour par tour
+**Ce que ça change à quatre.** Vous jouez chacun avec votre blonde/chum contre
+l'autre couple, sur deux appels vocaux séparés. Le duel devient de la
+coordination : « je le tiens à gauche, passe derrière lui ».
 
-**Le pitch.** Tu dessines, ton duo doit dessiner la même chose. Sans jamais voir
-ton dessin.
+**Coût, une fois le socle fait.** S.
 
-**Une manche.** A dessine librement sur une grille pixel 16×16 (c'est du pixel
-art, donc tout dessin est « joli »). A décrit à voix haute pendant que B tente
-de reproduire. À la révélation, les deux grilles se superposent : le score,
-c'est le pourcentage de pixels identiques. Puis on échange.
+## 2. Course à quatre
 
-**Pourquoi au téléphone.** C'est un exercice de langage pur — « troisième
-rangée, deux cases à gauche du centre ». Vous développerez vite votre propre
-vocabulaire, et c'est ça qui est drôle.
+Même histoire : `Track.cars` est déjà un dictionnaire. Quatre voitures sur la
+grille, un classement au lieu d'un vainqueur, et le score en points de Grand
+Prix. En équipes : c'est **l'addition des deux places** qui compte, donc bloquer
+volontairement pour laisser passer son duo devient un vrai coup.
 
-**Technique.** Tour par tour. `public_state` cache simplement la grille de
-l'autre jusqu'à la révélation. Très proche du contrat existant.
+**Coût, une fois le socle fait.** S.
 
-**Coût.** S — un éditeur pixel et un comparateur. Le moins risqué de la liste.
+## 3. Miroir en chaîne — le téléphone arabe
 
-**Pourquoi ce n'est pas l'un des trois.** Rien à deviner : c'est de
-l'expression et de la communication.
+A dessine et décrit à B. B redessine **sans voir** et décrit à C. C à D. À la
+fin, on affiche les quatre dessins côte à côte. Le score, c'est la ressemblance
+entre le premier et le dernier — mais l'intérêt, c'est de voir *où* ça a
+dérapé.
 
----
+Le moteur de Miroir fait déjà tout ça ; il faut juste une chaîne de couloirs au
+lieu de deux, et un ordre de passage.
 
-## 5. Le gardien — précision + déduction, temps réel court
+**Coût, une fois le socle fait.** S/M. **C'est celui qui fera le plus rire.**
 
-**Le pitch.** Cinq portes, une clé. L'un pousse, l'autre bloque.
+## 4. Désamorçage croisé ★ le plus intéressant des quatre
 
-**Une manche.** B voit cinq portes et doit choisir laquelle franchir en tapant
-au bon moment (une barre qui défile — c'est du timing). A voit **quelle porte
-est piégée** mais ne peut bloquer qu'une porte par manche. Bluff, contre-bluff,
-et il faut être précis au doigt. Trois manches chacun.
+Deux bombes, deux manuels — mais **les manuels sont échangés entre les
+couples**. Ton chum/ta blonde tient une bombe ; le manuel de cette bombe-là est
+dans les mains de l'autre couple. Vous êtes donc obligés de vous parler
+*à travers* les couples, et un couple ne peut pas gagner sans l'autre… sauf
+qu'un seul chrono tourne pour les deux bombes, et qu'on peut choisir d'aider
+son propre monde en premier.
 
-**Pourquoi au téléphone.** Le bluff a besoin de la voix : A a intérêt à mentir
-sur la porte piégée, B doit entendre l'hésitation.
+**Pourquoi c'est le plus intéressant.** C'est le seul de la liste qui n'est ni
+2v2 ni coopératif à quatre : c'est **une coopération obligatoire entre
+adversaires**. Personne n'a écrit ce jeu-là.
 
-**Technique.** Temps réel très léger (un chrono + un état). Asymétrie forte.
+**Coût, une fois le socle fait.** M — le générateur existe, c'est le routage
+des rôles à quatre qui est neuf.
 
-**Sur téléphone.** Un tap, au bon moment. Idéal.
+## 5. Disques à quatre
 
-**Coût.** S/M.
+Quatre jeux de disques, toujours deux camps. Vous jouez à tour de rôle autour
+de la table et vous pouvez toujours tirer **n'importe quel** disque — y compris
+celui de votre propre partenaire, ce qui devient une manière de s'engueuler
+gentiment. Le plateau et la physique ne bougent pas d'une ligne.
 
-**Pourquoi ce n'est pas l'un des trois.** Mélange timing et bluff — aucun des
-trois n'a de composante de bluff.
+**Coût, une fois le socle fait.** S.
 
----
+## 6. Les enchères muettes
 
-## 6. Radio — simple, deux minutes
+Chacun a une main que personne d'autre ne voit. On mise à tour de rôle sur des
+lots. Avant la partie, chaque couple s'accorde **un seul signal** (un émote du
+chat, une couleur de mascotte) et a le droit de s'en servir trois fois. Tout le
+sel est là : votre code est visible par l'autre couple, mais pas compréhensible
+— jusqu'à ce qu'ils le devinent.
 
-**Le pitch.** Trouve la fréquence de ton duo. À l'aveugle, à l'oreille.
-
-**Une manche.** Chacun a un cadran. B tourne le sien pour trouver la fréquence
-secrète de A ; le seul retour, c'est A qui dit « ça grésille plus » ou « ça
-grésille moins » — mais A voit une **barre de signal** et B voit un cadran sans
-chiffres. Pas de nombres à l'écran, juste une sensation.
-
-**Pourquoi au téléphone.** Il n'y a aucune donnée chiffrée à échanger — que du
-qualitatif à la voix.
-
-**Technique.** Tour par tour, minuscule.
-
-**Coût.** S — le plus rapide à livrer.
-
-**Pourquoi ce n'est pas Nombre juste.** Justement : aucun nombre n'est jamais
-affiché ni saisi. C'est analogique, au ressenti, et ça se joue en deux minutes.
+**Coût, une fois le socle fait.** M. C'est le seul qui demande de vrais
+équilibrages de valeurs.
 
 ---
 
 ## Recommandation
 
-- **Le meilleur prochain jeu : Désamorçage.** C'est celui qui manque
-  vraiment — le premier coopératif, celui où la voix *est* la manette, et le
-  plus mémorable à deux. C'est aussi le plus ambitieux : compter M.
-- **Le meilleur pas cher : Miroir.** Coût S, aucun risque technique, et il
-  produit des souvenirs (vos dessins ratés se gardent). Bon candidat pour
-  livrer vite entre deux gros morceaux.
+**À deux, pour tout de suite :** *Les deux clés* (coût S, se livre en une
+soirée) puis *Le phare* (le plus beau des cinq, et il réutilise le harnais
+temps réel qui vient d'être extrait).
 
-Sabotage est le meilleur compromis des deux si tu n'en veux qu'un seul.
+**À quatre :** ne pas commencer par un jeu. Commencer par le socle (la table,
+l'ordre de tour, les équipes) — ensuite *Duel aérien 2v2* tombe presque tout
+seul, et *Désamorçage croisé* est celui qui vaut le détour.

@@ -4,18 +4,21 @@ Every message that crosses a websocket in duo. This is the contract the
 frontend builds against — if you change a shape here, change the client and
 the tests in the same commit.
 
-There are **two** sockets:
+There are **three** sockets:
 
 | Socket | Path | Purpose |
 | --- | --- | --- |
-| Room | `/ws/room/` | chat, mascots, presence, all turn-based game actions and state |
-| Arena | `/ws/arena/{match_id}/` | the skyduel dogfight only (40 Hz sim, 20 Hz snapshots) |
+| Room | `/ws/room/` | chat, blasts, mascots, presence, all turn-based game actions and state |
+| Arena | `/ws/arena/{match_id}/` | the skyduel dogfight (40 Hz sim, 20 Hz snapshots) |
+| Race | `/ws/race/{match_id}/` | the racer circuit (same loop, same shapes) |
 
 Every frame in both directions is `{"type": <string>, "payload": <object>}`.
 
-Auth is the session cookie via `AuthMiddlewareStack`; a consumer trusts
-`scope["user"]`. The couple is always derived server-side from the
-authenticated user (`get_active_couple`) — **never** from client input.
+There is no authentication. A visitor becomes a **player** — a session row —
+via `apps.accounts.middleware.PlayerMiddleware`, and the socket side of that is
+`PlayerAuthMiddlewareStack`, so a consumer still just trusts `scope["user"]`.
+The couple is always derived server-side from that player
+(`get_active_couple`) — **never** from client input.
 
 Two channel-layer groups matter:
 - `couple.{id}` — both partners. Anything with no secret in it.
@@ -30,13 +33,14 @@ Two channel-layer groups matter:
 | --- | --- | --- |
 | `chat.send` | `{body, kind?}` | `kind: "emote"` for an emoji, else text. Empty body ignored; trimmed to 2000 chars. |
 | `chat.react` | `{message, emoji}` | Toggles. `emoji` must be in the server allow-list. |
-| `chat.typing` | `{on}` | Relayed to the partner only. |
+| `chat.typing` | `{on}` | Relayed to the partner only. No client UI yet. |
+| `room.blast` | `{name}` | A screen-wide reaction. One of `hearts, confetti, storm, stars, kiss, shake`; anything else is dropped, because the name selects an animation on the other person's device. Rate-limited server-side to one per 1.2 s per player. |
 | `mascot.move` | `{x, y, facing}` | `x`/`y` are 0..1 of the stage. Throttled server-side to 20/s. |
 | `mascot.gesture` | `{name}` | Must be a known gesture. |
 | `mascot.invite` | `{name}` | Proposes a paired animation (a "duet"). |
 | `mascot.accept` | `{name}` | Accepting fans out `mascot.duet` to **both**. |
 | `presence.ping` | `{at}` | Heartbeat; answered directly with `presence.pong`. |
-| `presence.call` | `{on}` | "We're on the phone" flag. |
+| `presence.call` | `{on}` | "We're on the phone" flag. No client UI yet. |
 | `match.action` | `{match, action, payload}` | The single entry point for every turn-based game. `match` = match id; `action` = engine action name; `payload` = game-specific. |
 
 Unknown types are ignored silently.
@@ -48,6 +52,7 @@ Unknown types are ignored silently.
 | `room.ready` | bootstrap, see below | just-connected client |
 | `chat.message` | `{id, author, kind, body, at, reactions[]}` | couple |
 | `chat.typing` | `{user, on}` | partner only |
+| `room.blast` | `{user, name}` | couple (**including the sender** — both screens must fire together) |
 | `mascot.move` | `{user, x, y, facing}` | partner only |
 | `mascot.gesture` | `{user, name}` | partner only |
 | `mascot.invite` | `{from, name}` | partner only |
@@ -56,27 +61,32 @@ Unknown types are ignored silently.
 | `presence.pong` | `{at}` | requester |
 | `presence.call` | `{user, on}` | couple |
 | `match.state` | full redacted state, see below | **per user** |
-| `match.open` | `{id, game, mode, created_by, url}` | couple |
+| `match.open` | `{id, game, name, mode, created_by, url}` | couple |
 | `match.error` | `{match, message}` | the actor only |
 
 ### `room.ready` bootstrap
 
 ```jsonc
 {
-  "you": 12,                       // your user id
+  "you": 12,                       // your player id
   "couple": 3,
   "complete": true,                // false = partner hasn't joined yet
   "invite_code": "G9A3F9",         // show this while `complete` is false
-  "members": [ { "id": 12, "name": "Alix", "mascot": "cat", "ink": "ink-one" } ],
+  "members": [
+    { "id": 12, "name": "Alix",
+      "mascot": "cat",             // skin
+      "style": "crown",            // accessory
+      "ink": "ink-one" }           // the two partners never share an ink
+  ],
   "messages": [ /* last 60, oldest first, same shape as chat.message */ ],
   "matches": [ /* every live match, same shape as match.state */ ]
 }
 ```
 
-`complete: false` is a normal, supported state: the user is a member of a
-couple whose partner has not joined. The socket connects and chat works; the
-UI should show the invite code and keep game-start disabled, matching the
-server, which refuses `create_match` with *"Il faut être deux…"*.
+`complete: false` is a normal, supported state: the player is a member of a
+couple whose partner has not joined. The socket connects and chat works; the UI
+shows the invite code and keeps game-start disabled, matching the server, which
+refuses `create_match` with *"Il faut être deux…"*.
 
 ### `match.state`
 
@@ -84,7 +94,7 @@ server, which refuses `create_match` with *"Il faut être deux…"*.
 {
   "id": 7, "game": "numberduel", "mode": "guide",
   "status": "setup|live|finished",
-  "config": { /* engine config, e.g. min/max/length */ },
+  "config": { /* engine config, e.g. min/max/length/alphabet */ },
   "state":  { /* engine.public_state(match, viewer) — REDACTED per viewer */ },
   "events": [ { "seq", "kind", "actor", "payload", "at" } ],
   "you": 12, "winner": null
@@ -96,6 +106,15 @@ server, which refuses `create_match` with *"Il faut être deux…"*.
 partners always receive different `match.state` payloads for the same match —
 this is why it goes to `user.{id}` and not the shared couple group.
 
+The games that lean hardest on this, and what they hide:
+
+| Game | Hidden from whom |
+| --- | --- |
+| `numberduel`, `pinbreak` | the other lane's secret, until its owner reveals it |
+| `mirror` | the original from the copier (a **count** of filled cells goes to the describer, never the cells) |
+| `defuse` | the bomb from the reader and the manual from the holder, per module, until it is solved or the bomb goes off |
+| `discs`, `freethrow`, `racer`, `skyduel` | nothing — both partners watch the same board |
+
 ### `match.open`
 
 Sent when either partner creates a match, so a new game appears in the other's
@@ -104,45 +123,98 @@ per-viewer; the client either follows `url` or waits for `match.state`).
 
 ---
 
-## Arena socket (`/ws/arena/{match_id}/`) — skyduel only
+## Simulation sockets
 
-Closes with `4401` if unauthenticated, `4403` if the match isn't this user's.
+Both live games run on the same harness (`apps/games/core/realtime.py`) and
+therefore have the **same message shapes**, differing only in a prefix and in
+what a snapshot contains.
+
+| Game | Path | Prefix |
+| --- | --- | --- |
+| skyduel | `/ws/arena/{match_id}/` | `arena` |
+| racer | `/ws/race/{match_id}/` | `race` |
+
+Closes with `4401` if there is no player on the scope, `4403` if the match
+isn't this player's couple's.
 
 **Client → server**
 
 | Type | Payload |
 | --- | --- |
-| `arena.input` | `{turn, thrust, fire}` — intent only. The client never sends a position. |
+| `{prefix}.input` | intent only — the client never sends a position |
+
+- `arena.input`: `{turn, thrust, firing, aim}`. `aim` is an **absolute** gun
+  heading in radians, or `null` for "straight ahead" — the second thumb stick on
+  a phone, the mouse on a laptop. Non-finite values are dropped to `null`.
+- `race.input`: `{steer, throttle, brake}`, each clamped.
 
 **Server → client**
 
 | Type | Payload | When |
 | --- | --- | --- |
-| `arena.hello` | `{you}` | on connect |
-| `arena.waiting` | `{you?, reason}` | you're alone (`reason: "alone"`) or your partner dropped (`"partner_left"`) |
-| `arena.tick` | snapshot (see below) | 20×/s while running; the first carries `kickoff: true` |
-| `arena.result` | `{winner, planes}` | the round ended |
+| `{prefix}.hello` | `{you}` | on connect |
+| `{prefix}.waiting` | `{you?, reason}` | you're alone (`"alone"`) or your partner dropped (`"partner_left"`) |
+| `{prefix}.tick` | snapshot | 20×/s while running; the first carries `kickoff: true` |
+| `{prefix}.result` | `{winner, …snapshot}` | the round ended |
 
-Snapshot:
+### Arena snapshot
 
 ```jsonc
 { "t": 12.34,
-  "planes": [ { "id", "x", "y", "a", "vx", "vy", "hp", "alive", "k", "d" } ],
-  "bullets": [ /* … */ ],
-  "over": false, "winner": null }
+  "map": "le-chantier",
+  "planes": [ { "id", "x", "y", "a", "vx", "vy", "hp", "alive",
+                "k", "d",
+                "lives": 2,            // three, then the round is over
+                "sh": false,           // shield: one free hit
+                "fx": { "jam": 4.2 }   // effect -> seconds remaining
+              } ],
+  "bullets": [ { "x", "y", "o" } ],
+  "pickups": [ { "x", "y",
+                 "k": null,            // NULL for a mystery box — see below
+                 "mystery": true } ],
+  "walls":  [ { "x", "y", "r" } ],     // round rocks
+  "blocks": [ { "x", "y", "w", "h" } ],// rectangular cover; bullets die on it
+  "over": false, "winner": null,
+  "events": [ /* down, hit, scrape, spark, shield_break, pickup, respawn, end */ ] }
 ```
 
-The arena is **authoritative and self-starting**: the sim launches as soon as
-two pilots are subscribed, and `mark_live()` moves the match `SETUP → LIVE`.
-The engine's `ready` action is *not* on this path — a browser that never sends
-it must not be able to stop the game from starting. If a pilot drops, the loop
-pauses and the survivor gets `arena.waiting`; when the partner reconnects it
-relaunches.
+**A mystery box never travels with its contents.** The snapshot goes to *both*
+browsers, so naming the prize would leak it; `k` is `null` until somebody takes
+it, and the `pickup` event that follows is what names it. Every curse in the
+game lives in a box, so a pickup you can read is always safe to take.
 
-The authoritative result is persisted through
-`services.apply_system_result` and then arrives on the **room** socket as a
-normal `match.state`. `arena.result` is only a UI convenience. A result is
-never a client-dispatchable action — see invariant #3 in `CLAUDE.md`.
+### Race snapshot
+
+```jsonc
+{ "t": 12.34,
+  "track": "arachide", "laps": 5, "half": 78,
+  "line":        [ [x, y], … ],   // the circuit centre line, closed
+  "checkpoints": [ [x, y], … ],   // index 0 is the start line
+  "pads":        [ [x, y], … ],   // boost pads
+  "cars": [ { "id", "x", "y", "a", "sp",
+              "lap", "cp",        // next checkpoint index (wraps)
+              "passed",           // checkpoints taken — monotonic, used for ranking
+              "boost", "off", "best", "pos" } ],
+  "over": false, "winner": null,
+  "events": [ /* boost, bump, cp, lap, end */ ] }
+```
+
+`line`, `checkpoints` and `pads` ride along on every tick rather than only the
+kickoff, exactly like the arena's `walls` — it is a few hundred bytes and it
+keeps the client stateless.
+
+### Lifecycle
+
+A simulation is **authoritative and self-starting**: it launches as soon as two
+players are subscribed, and `mark_live()` moves the match `SETUP → LIVE`. No
+client "ready" action is on this path — a browser that never sends one must not
+be able to stop the game from starting. If a player drops, the loop pauses and
+the survivor gets `{prefix}.waiting`; when the partner reconnects it relaunches.
+
+The authoritative result is persisted through `services.apply_system_result`
+and then arrives on the **room** socket as a normal `match.state`.
+`{prefix}.result` is only a UI convenience. **A result is never a
+client-dispatchable action** — see invariant #3 in `CLAUDE.md`.
 
 ---
 
@@ -154,7 +226,7 @@ never a client-dispatchable action — see invariant #3 in `CLAUDE.md`.
 | --- | --- |
 | `match` | the `Match` |
 | `spec` | its `GameSpec` (name, tagline, modes…) |
-| `partner` | the other user — **may be `None`** while the duo is incomplete |
+| `partner` | the other player — **may be `None`** while the duo is incomplete |
 | `bootstrap` | `state_for(match, request.user)`, same shape as `match.state` |
 
 A game page mounts by booting the shared room shell and then its own module:
@@ -165,4 +237,9 @@ mountNumberDuel({ root, bus, socket, bootstrap });
 ```
 
 `bootRoom` re-emits every socket frame on the bus, and re-emits `match.state`
-as `match.state.{game}` so a game module only sees its own updates.
+as `match.state.{game}` so a game module only sees its own updates. It also
+mounts the blast field on every page, including ones with no mascot stage —
+a blast is page-wide by definition.
+
+The two realtime pages skip `bootstrap` entirely: their state lives in the
+simulation, and they mount with a match id instead.

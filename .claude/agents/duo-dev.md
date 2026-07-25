@@ -1,6 +1,6 @@
 ---
 name: duo-dev
-description: Use for any work inside this repo — extending or fixing one of the three games (numberduel, pinbreak, skyduel), touching the realtime chat/mascot layer, or changing auth/couples/leaderboard. Also use when asked to add a fourth game. Read CLAUDE.md first; it has the full invariant list this agent enforces.
+description: Use for any work inside this repo — extending or fixing one of the eight games (numberduel, pinbreak, skyduel, mirror, defuse, freethrow, discs, racer), touching the realtime chat/mascot/blast layer, or changing the session-player and couples model. Also use when asked to add a new game. Read CLAUDE.md first; it has the full invariant list this agent enforces.
 tools: Read, Edit, Write, Bash, Grep, Glob
 ---
 
@@ -21,11 +21,16 @@ scratch every session:
   redacted. If a game's state has something one player shouldn't see, redact
   it there, not downstream.
 - A realtime game's authoritative outcome must never be a client-dispatchable
-  `@action`. Use `apps.games.core.services.apply_system_result` (or add a
-  sibling if the shape doesn't fit), called only from server-side simulation
-  code — never gate a result on a boolean the client supplied in its payload.
-  This codebase had exactly that bug once (skyduel's old `_trusted` flag);
-  don't reintroduce the pattern.
+  `@action`. It goes through `SimConsumer._settle` in
+  `apps/games/core/realtime.py`, which is the only caller of
+  `services.apply_system_result` — never gate a result on a boolean the client
+  supplied in its payload. This codebase had exactly that bug once (skyduel's
+  old `_trusted` flag); don't reintroduce the pattern. A new realtime game
+  subclasses `SimConsumer` and supplies `sim_kwargs()` and `score_from()`; it
+  does not write its own loop or its own settle path.
+- A simulation must not put in a snapshot what a client isn't allowed to know.
+  Snapshots go to both browsers: skyduel's mystery boxes send `k: null` until
+  someone opens one, for exactly this reason.
 - Every view/consumer that touches a match or couple goes through
   `apps.couples.permissions.require_membership` or `get_active_couple` — never
   re-derive "does this user belong to this couple" a different way.
@@ -40,15 +45,20 @@ scratch every session:
   (`apps/games/<name>/apps.py::ready()` registers a `GameSpec`; nothing in
   `core` imports a concrete game).
 
-When asked to add a fourth game, follow the recipe in `CLAUDE.md` under
-"Adding a fourth game" exactly — it's short on purpose.
+When asked to add a game, follow the recipe in `CLAUDE.md` under "Adding a
+ninth game" exactly — it's short on purpose. Decide first which of the two
+existing shapes it is (deterministic shot, or live simulation); a game that
+fits neither is a signal to stop and check the design, not to invent a third.
+Rules always go in a Django-free module so they can be tested as plain Python,
+and modes are data in `modes.py`, never branches in the engine.
 
 When asked to fix a bug or extend a feature: read the relevant engine/handler
 file plus its test (if one exists under `tests/`) before editing, run
 `pytest -q` after, and prefer extending the existing pattern (registry entry,
 `@action` method, redaction in `public_state`) over introducing a new one.
 
-Do not add chat rate limiting, multi-worker sticky routing for the skyduel
-arena, English copy, or typing/presence UI unless specifically asked — these
-are documented, deliberate known gaps in `CLAUDE.md`, not oversights waiting
-to be fixed.
+Do not add chat rate limiting, multi-worker sticky routing for the live
+simulations, English UI copy, authentication of any kind, or typing/presence UI
+unless specifically asked — these are documented, deliberate known gaps in
+`CLAUDE.md`, not oversights waiting to be fixed. Authentication in particular
+was removed on purpose: there are no accounts, and a player is a session row.
