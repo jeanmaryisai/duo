@@ -1,10 +1,9 @@
 """Helpers shared by the realtime integration tests.
 
-Two authenticated `WebsocketCommunicator`s stand in for two browsers. We build
-them directly against a consumer's `as_asgi()` and set `scope["user"]`
-ourselves instead of driving the real `AuthMiddlewareStack`, exactly as the
-task requires — the middleware only turns a session cookie into that same
-`scope["user"]`, which we already have from the DB.
+Two `WebsocketCommunicator`s stand in for two browsers. We build them directly
+against a consumer's `as_asgi()` and set `scope["user"]` ourselves instead of
+running the session middleware — that middleware only turns a session cookie
+into the same player row we already created here.
 """
 from __future__ import annotations
 
@@ -24,14 +23,15 @@ RECV_TIMEOUT = 5
 
 
 # --- database setup (sync; call via the async wrappers below) ---------------
-def make_user(email: str, name: str = "") -> User:
-    return User.objects.create_user(email=email, password="pw", display_name=name)
+def make_user(name: str = "") -> User:
+    """A player is just a row — no email, no password, nothing to log in with."""
+    return User.objects.create(display_name=name)
 
 
 def make_complete_couple():
     """A duo of two — the normal, playable state."""
-    a = make_user("alix@duo.test", "Alix")
-    b = make_user("bo@duo.test", "Bo")
+    a = make_user("Alix")
+    b = make_user("Bo")
     couple = Couple.objects.create(name="Alix & Bo")
     Membership.objects.create(couple=couple, user=a)
     Membership.objects.create(couple=couple, user=b)
@@ -40,7 +40,7 @@ def make_complete_couple():
 
 def make_solo_couple():
     """A couple whose partner hasn't joined yet — one active membership."""
-    a = make_user("solo@duo.test", "Solo")
+    a = make_user("Solo")
     couple = Couple.objects.create(name="Solo")
     Membership.objects.create(couple=couple, user=a)
     return couple, a

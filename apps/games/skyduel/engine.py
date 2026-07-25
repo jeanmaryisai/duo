@@ -2,7 +2,7 @@
 
 The dogfight itself never touches Match.state per frame — that would be a
 write storm. The consumer keeps the arena in memory and posts one final
-result, which is what the leaderboard consumes.
+result, which is what the match record keeps.
 """
 from __future__ import annotations
 

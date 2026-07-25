@@ -14,12 +14,12 @@ from apps.couples.services import create_couple, join_couple
 pytestmark = pytest.mark.django_db
 
 
-def _user(email: str) -> User:
-    return User.objects.create_user(email=email, password="pw")
+def _user(name: str) -> User:
+    return User.objects.create(display_name=name)
 
 
 def test_joining_partner_takes_the_other_ink():
-    a, b = _user("a@duo.test"), _user("b@duo.test")
+    a, b = _user("A"), _user("B")
     couple = create_couple(a)
     join_couple(b, couple.invite_code)
 
@@ -31,7 +31,7 @@ def test_joining_partner_takes_the_other_ink():
 def test_an_explicit_choice_is_left_alone():
     """Ink is a preference. If the joiner already differs from their partner,
     joining must not overwrite what they picked."""
-    a, b = _user("a@duo.test"), _user("b@duo.test")
+    a, b = _user("A"), _user("B")
     b.ink = "ink-two"
     b.save(update_fields=["ink"])
 

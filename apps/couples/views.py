@@ -1,11 +1,9 @@
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
 
 from . import services
 
 
-@login_required
 def pairing(request):
     couple = services.get_active_couple(request.user)
     if request.method == "POST":

@@ -1,4 +1,3 @@
-from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -13,7 +12,6 @@ from .registry import registry
 from .services import apply_action, create_match, state_for
 
 
-@login_required
 def room(request):
     couple = get_active_couple(request.user)
     if couple is None:
@@ -29,7 +27,6 @@ def room(request):
     )
 
 
-@login_required
 @require_POST
 def start(request, slug):
     couple = get_active_couple(request.user)
@@ -67,7 +64,6 @@ def _validate_config(config: dict) -> None:
         raise ActionError("Le nombre d'essais doit être positif.")
 
 
-@login_required
 def match_detail(request, match_id):
     match = get_object_or_404(Match.objects.select_related("couple"), pk=match_id)
     require_membership(request.user, match.couple)
@@ -86,7 +82,6 @@ def match_detail(request, match_id):
     )
 
 
-@login_required
 @require_POST
 def act(request, match_id):
     """HTTP fallback for the websocket action channel — same service, same

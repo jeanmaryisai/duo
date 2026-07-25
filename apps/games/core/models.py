@@ -104,7 +104,7 @@ class MatchEvent(models.Model):
 
 
 class MatchScore(models.Model):
-    """One row per player per finished match — the leaderboard reads only this."""
+    """One row per player per finished match: the record of how a game ended."""
 
     OUTCOMES = [("win", "Victoire"), ("loss", "Défaite"), ("draw", "Égalité")]
 

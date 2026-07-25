@@ -2,10 +2,13 @@ from .services import get_active_couple
 
 
 def current_couple(request):
-    if not getattr(request, "user", None) or not request.user.is_authenticated:
+    """`couple` is the room you are in, or None. Every visitor is a player, so
+    there is no anonymous case to guard against any more."""
+    player = getattr(request, "user", None)
+    if player is None:
         return {}
-    couple = get_active_couple(request.user)
+    couple = get_active_couple(player)
     return {
         "couple": couple,
-        "partner": couple.partner_of(request.user) if couple else None,
+        "partner": couple.partner_of(player) if couple else None,
     }

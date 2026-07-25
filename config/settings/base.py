@@ -20,30 +20,26 @@ DEBUG = env("DEBUG")
 ALLOWED_HOSTS = env("ALLOWED_HOSTS")
 
 # --- Applications ---------------------------------------------------------
+# No admin and no sites: there is nothing to log into, so an admin would be
+# either unreachable or an unauthenticated hole. `contrib.auth` stays only
+# because AUTH_USER_MODEL and every FK to it live there.
 DJANGO_APPS = [
     "daphne",
-    "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-    "django.contrib.sites",
 ]
 
 THIRD_PARTY_APPS = [
     "channels",
-    "allauth",
-    "allauth.account",
-    "allauth.socialaccount",
-    "allauth.socialaccount.providers.google",
 ]
 
 LOCAL_APPS = [
     "apps.accounts",
     "apps.couples",
     "apps.realtime",
-    "apps.leaderboard",
     "apps.games.core",
     # Each game is a self-contained app. Adding a game = adding a line here.
     "apps.games.numberduel",
@@ -59,10 +55,11 @@ MIDDLEWARE = [
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
-    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Replaces AuthenticationMiddleware: a visitor becomes a player instead of
+    # logging in. See apps/accounts/middleware.py.
+    "apps.accounts.middleware.PlayerMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
-    "allauth.account.middleware.AccountMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -96,40 +93,10 @@ CHANNEL_LAYERS = {
 }
 
 AUTH_USER_MODEL = "accounts.User"
-AUTH_PASSWORD_VALIDATORS = [
-    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
-    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
-    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
-    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
-]
-
-# --- allauth --------------------------------------------------------------
-SITE_ID = 1
-AUTHENTICATION_BACKENDS = [
-    "django.contrib.auth.backends.ModelBackend",
-    "allauth.account.auth_backends.AuthenticationBackend",
-]
-ACCOUNT_AUTHENTICATION_METHOD = "email"
-ACCOUNT_EMAIL_REQUIRED = True
-ACCOUNT_USERNAME_REQUIRED = False
-ACCOUNT_USER_MODEL_USERNAME_FIELD = None
-ACCOUNT_EMAIL_VERIFICATION = "optional"
-ACCOUNT_ADAPTER = "apps.accounts.adapters.DuoAccountAdapter"
-SOCIALACCOUNT_ADAPTER = "apps.accounts.adapters.DuoSocialAccountAdapter"
-SOCIALACCOUNT_AUTO_SIGNUP = True
-SOCIALACCOUNT_PROVIDERS = {
-    "google": {
-        "SCOPE": ["profile", "email"],
-        "AUTH_PARAMS": {"access_type": "online"},
-        "APP": {
-            "client_id": env("GOOGLE_CLIENT_ID", default=""),
-            "secret": env("GOOGLE_CLIENT_SECRET", default=""),
-            "key": "",
-        },
-    }
-}
-LOGIN_REDIRECT_URL = "/room/"
-ACCOUNT_LOGOUT_REDIRECT_URL = "/"
+# No passwords exist, so there is nothing to validate and nothing to
+# authenticate against. Identity is a session row (apps/accounts/middleware.py)
+# and access control is room membership.
+AUTHENTICATION_BACKENDS: list[str] = []
 
 LANGUAGE_CODE = "fr-ca"
 TIME_ZONE = "America/Toronto"
