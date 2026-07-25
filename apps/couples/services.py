@@ -39,8 +39,25 @@ def join_couple(user, code: str) -> Couple:
         raise PairingError("Ce duo est déjà complet — deux personnes, pas une de plus.")
 
     Membership.objects.create(couple=couple, user=user)
+    _assign_opposite_ink(couple, user)
     couple.rotate_invite()  # a used code should not stay valid
     return couple
+
+
+def _assign_opposite_ink(couple: Couple, joiner) -> None:
+    """Give the two partners different colours.
+
+    Every user defaults to `ink-one`, so without this both halves of a duo are
+    raspberry and the whole colour system — whose lane, whose plane, whose
+    chat bubble — stops telling you anything. The person who joins takes the
+    colour the other one isn't using. It stays a preference: either of them
+    can change it later in their profile.
+    """
+    partner = couple.partner_of(joiner)
+    if partner is None or partner.ink != joiner.ink:
+        return
+    joiner.ink = "ink-two" if partner.ink == "ink-one" else "ink-one"
+    joiner.save(update_fields=["ink"])
 
 
 @transaction.atomic

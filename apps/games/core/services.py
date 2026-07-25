@@ -224,6 +224,7 @@ def broadcast_match_open(match_id: int) -> None:
     payload = {
         "id": match.pk,
         "game": match.game,
+        "name": match.spec.name,  # display name, so the card reads "Nombre juste"
         "mode": match.mode,
         "created_by": match.created_by_id,
         "url": f"/room/m/{match.pk}/",

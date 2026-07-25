@@ -5,13 +5,27 @@
   <section class="stack">
     <div class="row">
       <h2 style="margin:0">Duel aérien</h2>
-      <span class="muted mono">← → tourner · ↑ pousser · espace tirer</span>
+      <span class="turn turn--yours">← → tourner · ↑ pousser · espace tirer</span>
     </div>
     <div class="arena">
       <canvas data-arena></canvas>
-      <div class="arena__hud"><span>{{ user.short_name }}</span><span>{{ partner.short_name }}</span></div>
+      <div class="arena__hud">
+        <span>{{ user.short_name }}</span>
+        <span>{% if partner %}{{ partner.short_name }}{% else %}—{% endif %}</span>
+      </div>
+      {% comment %}
+      Driven by arena.waiting / arena.result: the sky is never just a dead
+      black box with no explanation.
+      {% endcomment %}
+      <div class="arena__veil" data-arena-veil>
+        <strong>Connexion au ciel…</strong>
+        <p class="muted" style="margin:0">Un instant.</p>
+      </div>
     </div>
-    <p class="muted">Le ciel boucle : sortir par la droite, c'est revenir par la gauche. Sept touches gagnent la manche.</p>
+    <p class="muted">
+      Le ciel boucle : sortir par la droite, c'est revenir par la gauche.
+      Sept touches gagnent la manche. Le duel démarre tout seul dès que vous êtes deux.
+    </p>
   </section>
 
   {% include "partials/chat.html" %}
@@ -19,7 +33,16 @@
   <script type="module">
     import { bootRoom } from "{% static 'js/room.js' %}";
     import { mountSkyDuel } from "{% static 'js/games/skyduel.js' %}";
-    bootRoom({ stageEl: document.createElement('div'), chatEl: document.querySelector('[data-chat-root]'), you: {{ user.pk }} });
-    mountSkyDuel({ canvas: document.querySelector('[data-arena]'), matchId: {{ match.id }}, you: {{ user.pk }} });
+    bootRoom({
+      stageEl: document.querySelector('[data-stage]'),
+      chatEl: document.querySelector('[data-chat-root]'),
+      you: {{ user.pk }},
+    });
+    mountSkyDuel({
+      canvas: document.querySelector('[data-arena]'),
+      veil: document.querySelector('[data-arena-veil]'),
+      matchId: {{ match.id }},
+      you: {{ user.pk }},
+    });
   </script>
 {% endblock %}

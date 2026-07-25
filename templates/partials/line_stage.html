@@ -1,4 +1,7 @@
-{# The signature element: the line between you two, with a mascot at each end. #}
+{% comment %}
+The signature element: the line between you two, with a mascot at each end.
+Tap anywhere on the stage to walk your mascot there; your duo sees it move.
+{% endcomment %}
 <div class="line-stage" data-stage aria-hidden="true">
   <svg viewBox="0 0 100 100" preserveAspectRatio="none">
     <path data-line="cable" d="" fill="none" stroke="var(--blend)" stroke-width="2"
@@ -7,11 +10,21 @@
   </svg>
   <div class="mascot-layer"></div>
 </div>
-<div class="row">
-  <button type="button" class="btn-ghost" data-gesture="wave">Coucou</button>
-  <button type="button" class="btn-ghost" data-gesture="heart">Cœur</button>
-  <button type="button" class="btn-ghost" data-gesture="sulk">Bouder</button>
-  <button type="button" class="btn-ghost" data-gesture="spin">Tourner</button>
-  <button type="button" class="btn-ghost" data-duet="hug">Proposer un câlin</button>
-  <button type="button" class="btn-ghost" data-duet="dance">Proposer une danse</button>
+<div class="stack" style="--step:.5rem">
+  <div class="row">
+    <span class="eyebrow" style="margin:0">Solo</span>
+    <button type="button" class="btn-ghost" data-gesture="wave">👋 Coucou</button>
+    <button type="button" class="btn-ghost" data-gesture="heart">❤️ Cœur</button>
+    <button type="button" class="btn-ghost" data-gesture="poke">👉 Boop</button>
+    <button type="button" class="btn-ghost" data-gesture="spin">🌀 Tourner</button>
+    <button type="button" class="btn-ghost" data-gesture="sulk">😤 Bouder</button>
+    <button type="button" class="btn-ghost" data-gesture="cry">😭 Pleurer</button>
+    <button type="button" class="btn-ghost" data-gesture="sleep">😴 Dodo</button>
+  </div>
+  <div class="row">
+    <span class="eyebrow" style="margin:0">À deux</span>
+    <button type="button" class="btn-ghost" data-duet="hug">🤗 Câlin</button>
+    <button type="button" class="btn-ghost" data-duet="dance">💃 Danser</button>
+    <button type="button" class="btn-ghost" data-duet="highfive">🙌 Tape m'en cinq</button>
+  </div>
 </div>

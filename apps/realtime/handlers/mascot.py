@@ -10,8 +10,11 @@ from time import monotonic
 
 from . import register
 
-GESTURES = {"wave", "hug", "poke", "spin", "sulk", "dance", "heart", "sleep"}
-DUETS = {"hug", "dance", "highfive", "headbutt"}
+# Must stay in step with GESTURES in static/js/mascot.js — a name the sprite
+# engine can play but the server rejects is a gesture that silently does
+# nothing on the partner's screen.
+GESTURES = {"wave", "hug", "poke", "spin", "sulk", "dance", "heart", "sleep", "cry", "highfive"}
+DUETS = {"hug", "dance", "highfive"}
 MOVE_INTERVAL = 0.05  # 20 updates/sec is plenty for a walking mascot
 
 

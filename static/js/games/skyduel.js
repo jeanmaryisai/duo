@@ -5,7 +5,11 @@
    contrail and a banking roll — no dots. */
 const W = 1600;
 const H = 900;
-const INK = ['#ff48b0', '#12c2e9'];
+// Verger inks, in step with duo.css: raspberry then leaf.
+const INK = ['#f0426b', '#4fbf6a'];
+const SKY = '#0f1813';
+const STAR = '#8fae97';
+const SPARK = '#f2c94c';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 // The world wraps, so interpolation must take the short way round.
@@ -16,8 +20,25 @@ const lerpWrap = (a, b, t, size) => {
   return (a + d * t + size) % size;
 };
 
-export function mountSkyDuel({ canvas, matchId, you }) {
+export function mountSkyDuel({ canvas, matchId, you, veil }) {
   const ctx = canvas.getContext('2d');
+
+  /* The sky only runs with two pilots in it. Without this the canvas just sat
+     empty and the game read as broken; now the server's arena.waiting drives
+     a plain "waiting for your partner" panel. */
+  function showVeil(title, detail) {
+    if (!veil) return;
+    veil.hidden = false;
+    veil.innerHTML = '';
+    const strong = document.createElement('strong');
+    strong.textContent = title;
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.style.margin = '0';
+    p.textContent = detail;
+    veil.append(strong, p);
+  }
+  const hideVeil = () => { if (veil) veil.hidden = true; };
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const stars = Array.from({ length: 140 }, () => ({
     x: Math.random() * W, y: Math.random() * H,
@@ -43,9 +64,29 @@ export function mountSkyDuel({ canvas, matchId, you }) {
 
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const ws = new WebSocket(`${proto}://${location.host}/ws/arena/${matchId}/`);
+  ws.addEventListener('open', () => showVeil('Connexion au ciel…', 'Un instant.'));
+  ws.addEventListener('close', () =>
+    showVeil('Connexion perdue', 'Recharge la page pour revenir dans le ciel.'));
+
   ws.addEventListener('message', (event) => {
     const frame = JSON.parse(event.data);
+    if (frame.type === 'arena.waiting') {
+      showVeil(
+        frame.payload?.reason === 'partner_left' ? 'Ton duo a quitté le ciel' : 'En attente de ton duo',
+        'Le duel démarre tout seul dès que vous êtes deux.',
+      );
+      return;
+    }
+    if (frame.type === 'arena.result') {
+      const winner = frame.payload?.winner;
+      showVeil(
+        winner == null ? 'Égalité !' : (winner === you ? 'Tu gagnes ce duel ✦' : 'Ton duo gagne ce duel'),
+        'Le score part au tableau.',
+      );
+      return;
+    }
     if (frame.type !== 'arena.tick') return;
+    hideVeil();
     prev = next || frame.payload;
     next = frame.payload;
     prevAt = nextAt || performance.now();
@@ -118,7 +159,7 @@ export function mountSkyDuel({ canvas, matchId, you }) {
     ctx.lineTo(-6, 7);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = 'rgba(20,10,43,.75)';
+    ctx.fillStyle = 'rgba(15,24,19,.8)';
     ctx.fillRect(-2, -2.4, 8, 4.8);
     ctx.restore();
   }
@@ -132,11 +173,11 @@ export function mountSkyDuel({ canvas, matchId, you }) {
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, W, H);
 
-    ctx.fillStyle = '#0b0620';
+    ctx.fillStyle = SKY;
     ctx.fillRect(0, 0, W, H);
     stars.forEach((star) => {
       ctx.globalAlpha = 0.25 + star.depth * 0.5;
-      ctx.fillStyle = '#cbb8ff';
+      ctx.fillStyle = STAR;
       ctx.fillRect(star.x, star.y, star.r, star.r);
     });
     ctx.globalAlpha = 1;
@@ -197,7 +238,7 @@ export function mountSkyDuel({ canvas, matchId, you }) {
       particle.x += particle.vx / 60;
       particle.y += particle.vy / 60;
       ctx.globalAlpha = particle.life / particle.max;
-      ctx.fillStyle = '#ffc857';
+      ctx.fillStyle = SPARK;
       ctx.fillRect(particle.x, particle.y, 3, 3);
     }
     ctx.globalAlpha = 1;

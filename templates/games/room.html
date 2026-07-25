@@ -4,23 +4,29 @@
 {% block content %}
   {% include "partials/line_stage.html" %}
 
-  {% if not couple.is_complete %}
-    <p class="card card--shared">Il manque quelqu'un. Ton code : <strong class="mono">{{ couple.invite_code }}</strong></p>
-  {% endif %}
+  {% comment %}
+  Hidden as soon as room.ready says the duo is complete. Server-rendered too,
+  so it is correct before the socket opens.
+  {% endcomment %}
+  <section class="card card--shared invite" data-invite {% if couple.is_complete %}hidden{% endif %}>
+    <div>
+      <p class="eyebrow" style="margin:0">Il manque quelqu'un</p>
+      <p class="muted" style="margin:.2rem 0 0">Lis ce code à ton duo — il l'entre dans « Rejoindre ».</p>
+    </div>
+    <span class="invite__code" data-invite-code>{{ couple.invite_code }}</span>
+  </section>
 
-  {% if open_matches %}
-    <section class="stack">
-      <p class="eyebrow">En cours</p>
-      <div class="grid grid--games">
-        {% for match in open_matches %}
-          <a class="card card--shared game-card" href="{% url 'games:match' match.id %}">
-            <h3>{{ match.spec.name }}</h3>
-            <p>Mode {{ match.mode }} · lancée par {{ match.created_by.short_name }}</p>
-          </a>
-        {% endfor %}
-      </div>
-    </section>
-  {% endif %}
+  <section class="stack" data-open-section {% if not open_matches %}hidden{% endif %}>
+    <p class="eyebrow">En cours</p>
+    <div class="grid grid--games" data-open-matches>
+      {% for match in open_matches %}
+        <a class="card card--shared game-card" href="{% url 'games:match' match.id %}" data-match-id="{{ match.id }}">
+          <h3>{{ match.spec.name }}</h3>
+          <p>Mode {{ match.mode }} · lancée par {{ match.created_by.short_name }}</p>
+        </a>
+      {% endfor %}
+    </div>
+  </section>
 
   <section class="stack">
     <p class="eyebrow">Commencer une partie</p>
@@ -34,11 +40,14 @@
             <select name="mode" aria-label="Mode de jeu">
               {% for mode in spec.modes %}<option value="{{ mode.slug }}">{{ mode.label }} — {{ mode.description }}</option>{% endfor %}
             </select>
-            <button {% if not couple.is_complete %}disabled{% endif %}>Lancer</button>
+            <button data-start-game {% if not couple.is_complete %}disabled{% endif %}>Lancer</button>
           </form>
         </article>
       {% endfor %}
     </div>
+    <p class="dim" style="font-size:.88rem">
+      Vous pouvez avoir plusieurs parties ouvertes en même temps — elles s'ajoutent à « En cours ».
+    </p>
   </section>
 
   {% include "partials/chat.html" %}
