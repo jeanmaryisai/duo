@@ -242,13 +242,45 @@ def test_nothing_happens_after_the_siren():
 
 
 # --- the ring ---------------------------------------------------------------
-def test_the_ring_stays_inside_what_a_full_lean_can_reach():
-    """A ring that swings further than the shooters can aim is a ring that spends
-    part of every swing unplayable."""
-    for mode_sway in (0.85, 0.9, 0.95):
-        worst = C.STAND_X + mode_sway
-        needed = math.atan(worst / C.HOOP_Z)
-        assert needed < C.SIDE_SPAN, f"sway {mode_sway} is out of reach"
+def test_no_lean_points_at_the_ring_from_either_side():
+    """Zero on the stick means "at the ring", wherever it is and whichever side
+    you are standing. This is the fix for a control that used to spend most of
+    its range walking from your shoulder to the middle of the court."""
+    for hoop_x in (-0.85, 0.0, 0.85):
+        for pid in (1, 2):
+            court = fixed_court(hoop_x)
+            court.set_input(pid, {"shoot": {"aim": 0.0, "power": 0.6}})
+            court.step(1 / 40)
+            ball = court.balls[0]
+            # Where it will cross the ring's depth, ignoring drag.
+            travel = ball.z and (C.HOOP_Z / ball.vz)
+            landing = ball.x + ball.vx * travel
+            assert abs(landing - hoop_x) < C.RIM_R, \
+                f"no-lean shot from {pid} misses the ring by {landing - hoop_x:.2f} m"
+
+
+def test_a_moving_ring_still_has_to_be_led():
+    """…and the corollary, which is the whole game: pointing at where the ring is
+    right now is not enough, because it will not be there when the ball arrives.
+    If this ever passes at every moment, the aim has stopped being a decision."""
+    def scores_without_leading(start_t: float) -> bool:
+        for power in range(30, 101, 3):
+            court = Court([1, 2], seconds=999, sway=0.85, period=7.0)
+            court.time = start_t
+            court.hoop.x, court.hoop.z = court.hoop.at(start_t)
+            court.set_input(1, {"shoot": {"aim": 0.0, "power": power / 100}})
+            for _ in range(200):
+                court.step(1 / 40)
+                if court.players[1].made:
+                    return True
+                if not court.balls:
+                    break
+        return False
+
+    moments = [i * 0.25 for i in range(28)]
+    lazy = sum(scores_without_leading(t) for t in moments)
+    assert lazy < len(moments) * 0.6, "aiming at the ring is enough too often"
+    assert lazy > 0, "…but it must work at the ends of the swing, where it is slow"
 
 
 def test_a_still_ring_really_is_still():

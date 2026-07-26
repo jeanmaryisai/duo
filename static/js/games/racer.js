@@ -92,7 +92,19 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
     p.textContent = detail;
     veil.append(strong, p);
   }
-  const hideVeil = () => { if (veil) veil.hidden = true; };
+  const hideVeil = () => {
+    if (!veil) return;
+    veil.hidden = true;
+    veil.classList.remove('is-count');
+  };
+
+  /** The standing start. The number comes from the server, once a second, so
+   *  both screens say the same thing at the same moment — a countdown each
+   *  browser ran for itself would drift apart before it reached one. */
+  function showCount(left) {
+    showVeil(left > 0 ? String(left) : 'PARTEZ\u00a0!', left > 0 ? 'Prêts\u00a0?' : '');
+    veil?.classList.add('is-count');
+  }
 
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const input = { steer: 0, throttle: 0, brake: 0 };
@@ -149,6 +161,10 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
 
   ws.addEventListener('message', (event) => {
     const frame = JSON.parse(event.data);
+    if (frame.type === 'race.countdown') {
+      showCount(frame.payload?.in ?? 0);
+      return;
+    }
     if (frame.type === 'race.waiting') {
       showVeil(
         frame.payload?.reason === 'partner_left' ? 'Ton duo a quitté le circuit' : 'En attente de ton duo',

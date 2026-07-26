@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
+from django.conf import settings
 
 from apps.couples.services import get_active_couple
 
@@ -36,6 +37,15 @@ from .services import apply_system_result, mark_live
 
 TICK = 1 / 40
 SNAPSHOT_EVERY = 2  # ticks — 20 snapshots per second on the wire
+
+#: A standing start. Without it the simulation is live the instant the second
+#: browser finishes connecting, which means one of you has had a second to look
+#: at the board and the other is still waiting for the page to paint. Three
+#: seconds, counted on the *server*, so both screens read the same number.
+#: Overridable as `settings.SIM_COUNTDOWN`, and set to 0 under the test settings
+#: — three real seconds on the front of every socket test buys nothing, and the
+#: countdown gets a test of its own instead.
+COUNTDOWN = 3.0
 
 log = logging.getLogger(__name__)
 
@@ -51,8 +61,26 @@ class SimSession:
     sim: object
     subscribers: set = field(default_factory=set)
     task: asyncio.Task | None = None
+    #: Counted down once per session, not once per run. A partner who drops and
+    #: reconnects resumes a race in progress — restarting the countdown there
+    #: would hand whoever stayed a free three seconds of nothing happening, over
+    #: and over.
+    started: bool = False
 
-    async def run(self):
+    async def countdown(self, prefix: str) -> None:
+        if self.started:
+            return
+        self.started = True
+        seconds = int(getattr(settings, "SIM_COUNTDOWN", COUNTDOWN))
+        if seconds <= 0:
+            return
+        for remaining in range(seconds, 0, -1):
+            await self.notify(f"{prefix}.countdown", {"in": remaining})
+            await asyncio.sleep(1.0)
+        await self.notify(f"{prefix}.countdown", {"in": 0})
+
+    async def run(self, prefix: str = "sim"):
+        await self.countdown(prefix)
         last = time.perf_counter()
         tick_index = 0
         try:
@@ -118,9 +146,9 @@ class SimManager:
             self._sessions[match_id] = session
         return session
 
-    def start(self, session: SimSession) -> None:
+    def start(self, session: SimSession, prefix: str = "sim") -> None:
         if session.task is None or session.task.done():
-            session.task = asyncio.create_task(session.run())
+            session.task = asyncio.create_task(session.run(prefix))
 
     def drop(self, match_id: int) -> None:
         session = self._sessions.pop(match_id, None)
@@ -184,12 +212,15 @@ class SimConsumer(AsyncWebsocketConsumer):
                                     {"you": self.user.pk, "reason": "alone"})
 
     async def _launch(self) -> None:
-        self.manager.start(self.session)
+        # The kickoff snapshot goes out *before* the loop starts, so both
+        # browsers have a board to draw behind the countdown rather than a black
+        # box with a number over it.
+        await self.session.publish({"kickoff": True, **self.session.sim.snapshot()})
+        self.manager.start(self.session, self.channel_prefix)
         # SETUP -> LIVE: the simulation, not a turn-based action, is what starts
         # this game, so the status transition happens here (status only; the
         # result still settles through apply_system_result).
         await database_sync_to_async(mark_live)(self.match_id)
-        await self.session.publish({"kickoff": True, **self.session.sim.snapshot()})
 
     async def disconnect(self, code):
         if not self.session:

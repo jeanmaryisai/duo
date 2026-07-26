@@ -42,3 +42,8 @@ EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
 STORAGES["staticfiles"]["BACKEND"] = "django.contrib.staticfiles.storage.StaticFilesStorage"  # noqa: F405
 # Fast, throwaway hashing keeps user-creation cheap across the suite.
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
+# No standing start under test. Three real seconds on the front of every socket
+# test buys nothing; `tests/test_countdown.py` sets it back and checks the
+# frames go out.
+SIM_COUNTDOWN = 0

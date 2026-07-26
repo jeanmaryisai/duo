@@ -67,6 +67,14 @@
   {% endif %}
 
   <main class="shell stack">{% block content %}{% endblock %}</main>
+
+  {% comment %}
+  The mascots follow you into every game. Pages that already lay out the full
+  stage (the two deduction games) override this block to nothing rather than
+  ending up with two `[data-stage]` elements — room.js binds to the first.
+  {% endcomment %}
+  {% if match %}{% block mascots %}{% include "partials/mascot_dock.html" %}{% endblock %}{% endif %}
+
   {% block scripts %}{% endblock %}
 </body>
 </html>

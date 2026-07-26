@@ -81,7 +81,19 @@ export function mountShootout({ canvas, matchId, you, veil, hud, aimPad, fullscr
     p.textContent = detail;
     veil.append(strong, p);
   }
-  const hideVeil = () => { if (veil) veil.hidden = true; };
+  const hideVeil = () => {
+    if (!veil) return;
+    veil.hidden = true;
+    veil.classList.remove('is-count');
+  };
+
+  /** The standing start. The number comes from the server, once a second, so
+   *  both screens say the same thing at the same moment — a countdown each
+   *  browser ran for itself would drift apart before it reached one. */
+  function showCount(left) {
+    showVeil(left > 0 ? String(left) : 'PARTEZ\u00a0!', left > 0 ? 'Prêts\u00a0?' : '');
+    veil?.classList.add('is-count');
+  }
 
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   let prev = null;
@@ -126,6 +138,10 @@ export function mountShootout({ canvas, matchId, you, veil, hud, aimPad, fullscr
 
   ws.addEventListener('message', (event) => {
     const frame = JSON.parse(event.data);
+    if (frame.type === 'shootout.countdown') {
+      showCount(frame.payload?.in ?? 0);
+      return;
+    }
     if (frame.type === 'shootout.waiting') {
       showVeil(
         frame.payload?.reason === 'partner_left' ? 'Ton duo a quitté le terrain' : 'En attente de ton duo',
@@ -214,7 +230,11 @@ export function mountShootout({ canvas, matchId, you, veil, hud, aimPad, fullscr
   //: fixed pixel count, so a phone and a laptop ask for the same *gesture*.
   const reach = () => Math.max(90, surface.getBoundingClientRect().height * 0.42);
   const power = () => Math.min(1, Math.max(0, -aim.dy) / reach());
-  const lean = () => Math.max(-1, Math.min(1, aim.dx / (reach() * 0.85)));
+  //  Sideways is deliberately *less* sensitive than up. Zero lean already points
+  //  at the ring, so the whole stick is the fine adjustment either side of it —
+  //  and the band that scores is about a fifth of it. A finger needs room to
+  //  find a fifth of something.
+  const lean = () => Math.max(-1, Math.min(1, aim.dx / (reach() * 1.5)));
 
   function release() {
     if (!aim.dragging) return;
@@ -570,9 +590,14 @@ export function mountShootout({ canvas, matchId, you, veil, hud, aimPad, fullscr
     if (!mine) return;
 
     const from = project(mine.x, state.court.release_y, SHOOTER_Z);
-    // Where the lean points, read at the ring's depth. This is not a prediction:
-    // it is the same number the server will use, drawn where you can see it.
-    const span = Math.tan(state.court.side_span * a) * (state.hoop.z - SHOOTER_Z);
+    // Where the lean points, read at the ring's depth. Not a prediction — it is
+    // the same arithmetic the server runs, drawn where you can see it: zero lean
+    // aims at the ring, and the stick swings `side_span` either side of that.
+    // Which is also why the marker sits *on* the ring when you have not moved
+    // sideways: the ball still has to be led, because the ring will have moved
+    // by the time it arrives.
+    const aimAt = Math.atan2(state.hoop.x - mine.x, state.hoop.z);
+    const span = Math.tan(aimAt + state.court.side_span * a) * state.hoop.z;
     const at = project(mine.x + span, state.court.rim_y, state.hoop.z);
 
     ctx.strokeStyle = 'rgba(242,201,76,.45)';

@@ -4,13 +4,18 @@ Every message that crosses a websocket in duo. This is the contract the
 frontend builds against — if you change a shape here, change the client and
 the tests in the same commit.
 
-There are **three** sockets:
+There is **one room socket** and **one per live game**:
 
 | Socket | Path | Purpose |
 | --- | --- | --- |
 | Room | `/ws/room/` | chat, blasts, mascots, presence, all turn-based game actions and state |
 | Arena | `/ws/arena/{match_id}/` | the skyduel dogfight (40 Hz sim, 20 Hz snapshots) |
-| Race | `/ws/race/{match_id}/` | the racer circuit (same loop, same shapes) |
+| Race | `/ws/race/{match_id}/` | the racer circuit |
+| Shootout | `/ws/shootout/{match_id}/` | the shooting contest |
+| Table | `/ws/table/{match_id}/` | the disc board |
+
+The last four are the same harness with a different simulation behind them; see
+*Simulation sockets* below.
 
 Every frame in both directions is `{"type": <string>, "payload": <object>}`.
 
@@ -117,46 +122,11 @@ The games that lean hardest on this, and what they hide:
 | `pinbreak` | also the pending guess's marking — only the secret's owner may `judge` |
 | `mirror` | the original, except during a **timed look**: when the window closes the cells stop being sent. The copier's work in progress is never sent to the person being copied — only a count |
 | `defuse` | the bomb from the reader and the manual from the holder, per module, until it is solved or the bomb goes off |
-| `discs` | **the disc your duo armed**, for as long as the round is open. `locked` says *whether* each of you has committed; `armed` comes back only to the player who chose it. Everything else on that table is public |
-| `freethrow`, `racer`, `skyduel`, `shootout` | nothing — both partners watch the same board |
+| `freethrow` | nothing — both partners watch the same board |
 
-Two shapes inside `state` are worth spelling out because the client draws
-straight from them:
-
-`discs` sends its furniture as `table`, and every contact its simulation
-reported carries the **replay frame it happened on**:
-
-```jsonc
-"table": {
-  "pegs":   [ { "x", "y", "r", "live" } ],   // live = a bumper: returns more than it took
-  "bars":   [ { "x", "y", "w", "h" } ],      // axis-aligned slabs
-  "slants": [ { "x1", "y1", "x2", "y2", "t" } ],
-  "sand":   [ { "x", "y", "r" } ]            // eats speed, does not bounce
-},
-"last": { "frames": [...], "order": [...],
-          "flicks": [ { "by", "disc", "owner", "borrowed" } ],  // both, this round
-          "events": [ { "t": "peg|bumper|bar|slant|clack", "x", "y",
-                        "f": 12 } ] }        // ← the frame, so a spark fires *when* it happened
-```
-
-Without `f` the only honest thing a client can do is not draw the contacts at
-all: the list arrives whole, and forty sparks at frame zero is a lie about what
-the shot did.
-
-The rest of a `discs` round is these four fields:
-
-```jsonc
-"locked":  { "12": true, "13": false },   // who has committed — never to what
-"armed":   3,                             // *your* disc, or null. Never theirs
-"reach":   [0, 1, 2, 5],                  // what you may flick: your half of the table
-"owed_by": [13]                           // who the round is still waiting on
-```
-
-`owed_by` excludes anyone with nothing on their half: a player who physically
-cannot act must not be waited for, or the round hangs on a move that cannot be
-made. `reach` is derived from positions both partners can already see, so it
-reveals nothing — it saves the client from re-deriving the rule and from offering
-a sling on a disc the server will refuse.
+The live games (`racer`, `skyduel`, `shootout`, `discs`) do not appear in this
+table at all: their `match.state` carries only the final tally, because the game
+itself lives on its own socket and hides nothing.
 
 `mirror`'s per-lane `result` is a mark sheet, not a percentage:
 
@@ -181,7 +151,7 @@ per-viewer; the client either follows `url` or waits for `match.state`).
 
 ## Simulation sockets
 
-All three live games run on the same harness (`apps/games/core/realtime.py`)
+All four live games run on the same harness (`apps/games/core/realtime.py`)
 and therefore have the **same message shapes**, differing only in a prefix and in
 what a snapshot contains.
 
@@ -190,6 +160,7 @@ what a snapshot contains.
 | skyduel | `/ws/arena/{match_id}/` | `arena` |
 | racer | `/ws/race/{match_id}/` | `race` |
 | shootout | `/ws/shootout/{match_id}/` | `shootout` |
+| discs | `/ws/table/{match_id}/` | `table` |
 
 Closes with `4401` if there is no player on the scope, `4403` if the match
 isn't this player's couple's.
@@ -204,6 +175,10 @@ isn't this player's couple's.
   heading in radians, or `null` for "straight ahead" — the second thumb stick on
   a phone, the mouse on a laptop. Non-finite values are dropped to `null`.
 - `race.input`: `{steer, throttle, brake}`, each clamped.
+- `table.input`: `{flick: {disc, angle, power}}`. Refused, silently, if the disc
+  is not on your half of the table, is still rolling, or your half-second
+  cooldown has not expired — all three are the simulation's to judge, not the
+  browser's.
 - `shootout.input`: `{shoot: {aim, power}}`, both clamped. A **request**, not a
   shot: the simulation consumes it only if the cooldown allows and the player is
   under the live-ball cap, and drops it otherwise. It is deliberately not queued
@@ -217,6 +192,7 @@ isn't this player's couple's.
 | --- | --- | --- |
 | `{prefix}.hello` | `{you}` | on connect |
 | `{prefix}.waiting` | `{you?, reason}` | you're alone (`"alone"`) or your partner dropped (`"partner_left"`) |
+| `{prefix}.countdown` | `{in}` | the standing start: `3, 2, 1, 0`, once a second, **from the server** so both screens read the same number. Sent once per session, not per run — a partner who drops and reconnects resumes a game in progress, and counting again there would hand whoever stayed a free three seconds. `settings.SIM_COUNTDOWN`, 0 under the test settings |
 | `{prefix}.tick` | snapshot | 20×/s while running; the first carries `kickoff: true` |
 | `{prefix}.result` | `{winner, …snapshot}` | the round ended |
 
@@ -278,6 +254,40 @@ own idea of the width shows a road that is not the road.
 
 `oil` on a car is the only warning either player gets that a slick has taken
 their grip — it costs no speed, so the speed readout says nothing is wrong.
+
+### Table snapshot (discs)
+
+```jsonc
+{ "t": 12.34, "left": 197.7, "layout": "atelier",
+  "discs": [ { "id", "owner", "x", "y",
+               "go": true } ],          // still rolling — and therefore untouchable
+  "table": {
+    "pegs":   [ { "x", "y", "r", "live" } ],  // live = a bumper: gives back more than it took
+    "bars":   [ { "x", "y", "w", "h" } ],
+    "slants": [ { "x1", "y1", "x2", "y2", "t" } ],
+    "sand":   [ { "x", "y", "r" } ]           // eats speed, does not bounce
+  },
+  "board":  { "w", "h", "edge", "wall_y", "wall_h", "gap_half", "disc_r" },
+  "camps":  { "12": "bottom", "13": "top" },
+  "scored": { "12": 2, "13": 0 },
+  "shots":  { "12": 9, "13": 7 },
+  "cool":   { "12": 0.0, "13": 0.31 },        // seconds of flick cooldown left
+  "per_player": 4,
+  "over": false, "winner": null,
+  "events": [ /* flick, peg, bumper, bar, slant, clack, end */ ] }
+```
+
+Discs are matched across snapshots by **`id`**, never by position in the list.
+
+`go` is what makes the board playable: a disc has to be at rest to be flicked,
+and the client greys out anything it may not touch rather than offering a sling
+the server will refuse. Nothing here is secret — the two of you are looking at
+the same live table — which is why this game moved off `match.state` entirely
+when it stopped being turn-based.
+
+Events are capped at 60 per snapshot. A scramble on a busy layout produces
+hundreds of contacts between two snapshots, and the client only draws a spark
+for each.
 
 ### Shootout snapshot
 

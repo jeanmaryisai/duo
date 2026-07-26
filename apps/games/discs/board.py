@@ -5,11 +5,10 @@ camp is your half; you win by getting **every one of your discs** into the other
 half. The gap is the only way through, and it is narrow, so almost every shot is
 a bank off a peg or a cushion.
 
-Like the free throw, a round is one impulse per player: the server plays the
-whole thing out and hands both browsers the same frames. Nothing is simulated in
-a browser, so the two boards can never drift apart. Both impulses go into the
-*same* simulation — see `apps.games.discs.engine` — so the two discs can meet in
-mid-table, which is the one shot neither player could have set up alone.
+**The board never stops.** It is a live simulation on the server, like the
+dogfight and the race, and either of you flicks whenever you like — see `Board`
+at the bottom of this file. Nothing is simulated in a browser, so the two tables
+can never drift apart.
 """
 from __future__ import annotations
 
@@ -48,9 +47,11 @@ BUMPER_KICK = 1.45           # a bumper gives back *more* than it took
 CUSHION_BOUNCE = 0.82
 SLANT_BOUNCE = 0.90
 
-STEP = 1 / 120
-FRAME_EVERY = 4              # 30 frames a second on the wire
-MAX_TIME = 6.0
+STEP = 1 / 120               # the physics substep, not the harness tick
+#: A rhythm, not an anti-spam measure. Without it one player can let go of every
+#: disc they own inside a fifth of a second while the other is still lining one
+#: up — which is not a faster game, it is a game with one turn in it.
+FLICK_COOLDOWN = 0.5
 
 #: Camp names. "bottom" is the player who created the match.
 BOTTOM = "bottom"
@@ -300,8 +301,17 @@ def scored(discs, owner: str) -> int:
 
 
 def has_won(discs, owner: str) -> bool:
+    """Every one of `owner`'s discs across the wall **and stopped**.
+
+    The rest condition is not decoration. The board runs continuously now, so
+    without it a disc merely *passing through* the far camp on its way to a
+    cushion would end the game mid-flight — and a shot that rebounds straight
+    back is not a disc you got across.
+    """
     mine = [d for d in discs if d.owner == owner]
-    return bool(mine) and all(camp_of(d) == enemy_camp(owner) for d in mine)
+    return bool(mine) and all(
+        camp_of(d) == enemy_camp(owner) and not d.moving() for d in mine
+    )
 
 
 # --- the shot ---------------------------------------------------------------
@@ -486,56 +496,175 @@ def _collide_discs(discs: list[Disc], events: list) -> None:
                            "y": round(a.y + ny * DISC_R, 1)})
 
 
-def simulate(discs: list[Disc], table: Table) -> dict:
-    """Run the board until everything stops. Returns frames plus what happened."""
-    frames: list[list[int]] = []
-    events: list[dict] = []
-    time = 0.0
-    steps = 0
-
-    def snapshot():
-        row: list[int] = []
-        for disc in discs:
-            row.append(round(disc.x))
-            row.append(round(disc.y))
-        frames.append(row)
-
-    snapshot()
-    slow = math.exp(-SAND_FRICTION * STEP)
-    decay = math.exp(-FRICTION * STEP)
-    while time < MAX_TIME and any(d.moving() for d in discs):
-        before = len(events)
-        for disc in discs:
-            drag = slow if _in_sand(disc, table.sand) else decay
-            disc.vx *= drag
-            disc.vy *= drag
-            if not disc.moving():
-                disc.vx = disc.vy = 0.0
-                continue
-            disc.x += disc.vx * STEP
-            disc.y += disc.vy * STEP
-            _bounce_cushions(disc)
-            _bounce_middle(disc)
-            _bounce_bars(disc, table.bars, events)
-            _bounce_slants(disc, table.slants, events)
-            _bounce_pegs(disc, table.pegs, events)
-        _collide_discs(discs, events)
-
-        time += STEP
-        steps += 1
-        # Stamp this step's contacts with the replay frame they belong to, so the
-        # client can spark a struck peg *when* it is struck. Without it the only
-        # honest option is not to draw them at all: the events arrive as a bare
-        # list and forty of them at frame zero is a lie about what happened.
-        for event in events[before:]:
-            event["f"] = steps // FRAME_EVERY
-        if steps % FRAME_EVERY == 0:
-            snapshot()
-
+def advance(discs: list[Disc], table: Table, dt: float, events: list) -> None:
+    """One physics step of the whole table. The single place the board moves."""
+    slow = math.exp(-SAND_FRICTION * dt)
+    decay = math.exp(-FRICTION * dt)
     for disc in discs:
-        disc.vx = disc.vy = 0.0
-    snapshot()
-    return {"frames": frames, "events": events[:40], "seconds": round(time, 2)}
+        drag = slow if _in_sand(disc, table.sand) else decay
+        disc.vx *= drag
+        disc.vy *= drag
+        if not disc.moving():
+            disc.vx = disc.vy = 0.0
+            continue
+        disc.x += disc.vx * dt
+        disc.y += disc.vy * dt
+        _bounce_cushions(disc)
+        _bounce_middle(disc)
+        _bounce_bars(disc, table.bars, events)
+        _bounce_slants(disc, table.slants, events)
+        _bounce_pegs(disc, table.pegs, events)
+    _collide_discs(discs, events)
+
+
+class Board:
+    """The table, live. Same shape as the dogfight's `Arena` and the race's
+    `Track`, so it runs on the shared realtime harness.
+
+    It used to be a *round*: both players armed a flick in secret, and the server
+    played the whole thing out and handed both browsers the same frames. That was
+    a good shape, and it is the wrong one for this game — the whole appeal of a
+    table like this is that nothing ever waits. Now the board never stops, either
+    of you flicks whenever you like, and a disc your duo let go two seconds ago
+    is still rolling while you take your shot.
+
+    Two rules follow from that and are not negotiable:
+
+    * **A disc has to be at rest to be flicked.** Otherwise you would be steering
+      one in flight, which is a different game and a worse one.
+    * **Winning needs your discs stopped**, not merely past the wall — see
+      `has_won`. A disc crossing the far camp on its way to a cushion has not
+      arrived anywhere.
+    """
+
+    def __init__(self, player_ids: list[int], seed: int | None = None,
+                 bottom: int | None = None, per_player: int = 4,
+                 layout_name: str = "classique", seconds: float = 210.0):
+        ordered = list(player_ids)
+        # The creator is at the bottom, as it always was, so the two of you keep
+        # the ends you started with even though nothing is turn-based any more.
+        first = bottom if bottom in ordered else (ordered[0] if ordered else None)
+        self.camps = {pid: (BOTTOM if pid == first else TOP) for pid in ordered}
+
+        self.per_player = max(1, int(per_player))
+        self.table = layout(layout_name)
+        self.layout_name = layout_name
+        self.discs = starting_discs(self.per_player)
+        self.duration = max(45.0, float(seconds))
+
+        self.time = 0.0
+        self.finished = False
+        self.winner: int | None = None
+        self.events: list[dict] = []
+        self.shots = {pid: 0 for pid in ordered}
+        self.cooldown = {pid: 0.0 for pid in ordered}
+        self._queued: dict[int, tuple[int, float, float] | None] = {p: None for p in ordered}
+
+    # --- input ------------------------------------------------------------
+    def set_input(self, pid: int, raw: dict) -> None:
+        if pid not in self.camps:
+            return
+        flick = raw.get("flick")
+        if not isinstance(flick, dict):
+            return
+        try:
+            disc_id = int(flick["disc"])
+            angle = float(flick["angle"])
+            power = float(flick["power"])
+        except (KeyError, TypeError, ValueError):
+            return
+        if not (math.isfinite(angle) and math.isfinite(power)) or power <= 0:
+            return
+        # Held for the next step rather than applied here: whether it is allowed
+        # depends on the cooldown and on whether that disc has stopped, and both
+        # are the simulation's clock to read, not the browser's.
+        self._queued[pid] = (disc_id, angle, max(0.0, min(1.0, power)))
+
+    def _fire(self, pid: int) -> None:
+        pending = self._queued.get(pid)
+        if pending is None:
+            return
+        self._queued[pid] = None
+        if self.cooldown.get(pid, 0.0) > 0:
+            return
+        disc_id, angle, power = pending
+        disc = next((d for d in self.discs if d.id == disc_id), None)
+        if disc is None or side_of(disc) != self.camps[pid] or disc.moving():
+            return
+        launch(disc, angle, power)
+        self.cooldown[pid] = FLICK_COOLDOWN
+        self.shots[pid] += 1
+        self.events.append({"t": "flick", "pid": pid, "disc": disc.id,
+                            "x": round(disc.x, 1), "y": round(disc.y, 1)})
+
+    # --- integration ------------------------------------------------------
+    def step(self, dt: float) -> None:
+        if self.finished:
+            return
+        dt = max(0.0, min(float(dt), 0.1))
+        self.time += dt
+        for pid in self.camps:
+            self.cooldown[pid] = max(0.0, self.cooldown.get(pid, 0.0) - dt)
+            self._fire(pid)
+
+        # Fixed substeps, exactly as when this was a replay: at MAX_LAUNCH a disc
+        # covers 10 units per 1/120 s, half its own radius, and that is the only
+        # reason it cannot pass through the middle wall. A whole harness tick
+        # would move it 31 units — straight through 18 units of wall.
+        remaining = dt
+        while remaining > 1e-9:
+            slice_dt = min(STEP, remaining)
+            remaining -= slice_dt
+            advance(self.discs, self.table, slice_dt, self.events)
+        # Contacts are cheap to make and expensive to send; a long scramble can
+        # produce hundreds between two snapshots and the client only draws a
+        # spark for each.
+        if len(self.events) > 60:
+            del self.events[:-60]
+        self._check_end()
+
+    def _check_end(self) -> None:
+        home = [pid for pid, camp in self.camps.items() if has_won(self.discs, camp)]
+        if home:
+            self.finished = True
+            # Both sets home on the same tick is a draw. The discs were moving at
+            # the same time; there is no "who went first" to break it with.
+            self.winner = home[0] if len(home) == 1 else None
+            self.events.append({"t": "end", "pid": self.winner})
+            return
+        if self.time >= self.duration:
+            self.finished = True
+            tally = {pid: scored(self.discs, camp) for pid, camp in self.camps.items()}
+            best = max(tally.values(), default=0)
+            leaders = [pid for pid, n in tally.items() if n == best]
+            self.winner = leaders[0] if len(leaders) == 1 else None
+            self.events.append({"t": "end", "pid": self.winner, "timeout": True})
+
+    # --- transport --------------------------------------------------------
+    def snapshot(self) -> dict:
+        return {
+            "t": round(self.time, 2),
+            "left": round(max(0.0, self.duration - self.time), 1),
+            "layout": self.layout_name,
+            "discs": [{"id": d.id, "owner": d.owner,
+                       "x": round(d.x, 1), "y": round(d.y, 1),
+                       "go": d.moving()} for d in self.discs],
+            "table": dump_table(self.table),
+            "board": GEOMETRY,
+            "camps": {str(pid): camp for pid, camp in self.camps.items()},
+            "scored": {str(pid): scored(self.discs, camp)
+                       for pid, camp in self.camps.items()},
+            "shots": {str(pid): n for pid, n in self.shots.items()},
+            "cool": {str(pid): round(v, 2) for pid, v in self.cooldown.items()},
+            "per_player": self.per_player,
+            "over": self.finished,
+            "winner": self.winner,
+            "events": self._drain(),
+        }
+
+    def _drain(self):
+        events, self.events = self.events, []
+        return events
 
 
 def dump_table(table: Table) -> dict:

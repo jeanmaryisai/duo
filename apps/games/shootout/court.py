@@ -24,6 +24,12 @@ Aiming is one drag, which is two numbers, which is exactly the two degrees of
 freedom this shot has: how hard, and how far to lean. Loft is *derived* from
 power rather than being a third dial — a harder shot is a flatter shot, which is
 both true and the only mapping that keeps a single drag honest.
+
+**Zero lean points at the ring**, not straight ahead — see `Court._launch`. The
+skill this game asks for is leading a ring that is still moving while the ball is
+in the air, and that is worth the whole stick. Measured: with the ring in motion
+there is a scoring shot at every moment of its swing, but simply aiming at where
+it is right now only works about three times in ten.
 """
 from __future__ import annotations
 
@@ -36,7 +42,7 @@ from dataclasses import dataclass, field
 # the time it reaches the ring, and that is a constraint on the real numbers.
 HOOP_Z = 4.6                 # the free-throw line, more or less
 RIM_Y = 3.05                 # 10 feet
-RIM_R = 0.25                 # the ring, a touch generous
+RIM_R = 0.29                 # the ring, deliberately generous
 RIM_TUBE = 0.025             # the metal itself, as the radius of a torus
 BALL_R = 0.12
 
@@ -60,9 +66,11 @@ MAX_SPEED = 9.2
 #: Loft falls as power rises: a harder shot is a flatter shot.
 LOFT_HIGH = 1.02             # radians — a soft lob at zero power
 LOFT_LOW = 0.62              # …and a flat one at full power
-#: How far you can lean at full stick. It has to cover the worst case: standing
-#: on the far side from a ring at the end of its swing.
-SIDE_SPAN = 0.46
+#: How far you can lean at full stick, **either side of the ring**. It no longer
+#: has to cover the walk from your shoulder to the middle of the court, so it can
+#: be small — and small is what makes the stick precise: the whole range is now
+#: the part of the aim that is a decision, not a constant offset plus a sliver.
+SIDE_SPAN = 0.26
 
 RIM_BOUNCE = 0.5
 BOARD_BOUNCE = 0.45
@@ -246,7 +254,20 @@ class Court:
     def _launch(self, player: Player, shot: Shot) -> Ball:
         speed = MIN_SPEED + (MAX_SPEED - MIN_SPEED) * shot.power
         loft = LOFT_HIGH - (LOFT_HIGH - LOFT_LOW) * shot.power
-        lean = shot.aim * SIDE_SPAN
+        # **Aim is measured from the ring, not from straight ahead.** Zero means
+        # "at the hoop as it is right now"; the stick is a fine adjustment either
+        # side of that.
+        #
+        # It used to be measured from the shooter's own facing, and that was a
+        # bad control: standing 1.05 m off centre, you had to lean half the stick
+        # just to point at the middle before you had aimed at anything, and the
+        # far end of the ring's swing needed nearly all of it. Almost the whole
+        # range went on a constant offset you learn once, leaving a sliver for
+        # the part that is actually a decision. The skill was never the offset —
+        # it is that the ring keeps moving while the ball is in the air, and you
+        # still have to lead it.
+        aim_at = math.atan2(self.hoop.x - player.x, max(0.5, self.hoop.z))
+        lean = aim_at + shot.aim * SIDE_SPAN
 
         horizontal = speed * math.cos(loft)
         ball = Ball(

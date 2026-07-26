@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Code secret · Duo{% endblock %}
+{% block mascots %}{% endblock %}
 {% block content %}
+  {% comment %}This page lays out the full stage itself, so the corner dock is off.{% endcomment %}
   {% include "partials/line_stage.html" %}
 
   <section class="stack" data-pb-root>

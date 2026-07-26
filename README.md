@@ -175,16 +175,19 @@ Et **le panier glisse** de gauche à droite dans presque tous les modes. Sans ç
 il n'y aurait qu'une seule bonne force, et les deux minutes seraient un test de
 frappe. Le mode *Panier fixe* existe pour ceux qui veulent exactement ça.
 
-### Disques — adresse, en même temps
+### Disques — adresse, en temps réel
 Ton camp est en bas, celui de ton duo en haut, séparés par un mur avec **une
 seule ouverture au centre**. Une fronde pour viser. Le premier à envoyer
 **tous** ses disques en face gagne.
 
-**Vous tirez en même temps.** Ton tir s'arme et attend le sien ; quand les deux
-sont armés, les deux disques partent dans la *même* simulation et peuvent se
-rentrer dedans au milieu de la table — le coup que ni l'un ni l'autre n'aurait pu
-préparer seul. Et tu ne vois pas quel disque il a choisi avant la résolution :
-sinon ce serait un tour par tour déguisé.
+**La table ne s'arrête jamais.** Personne n'attend personne : tu tires quand tu
+veux, et un disque que ton duo a lâché il y a deux secondes roule encore pendant
+que tu vises. Deux règles en découlent : un disque doit être **arrêté** pour être
+tiré — sinon tu le piloterais en vol — et tu gagnes quand tous tes disques sont
+**immobiles** de l'autre côté, parce qu'un disque qui traverse le camp d'en face
+en direction d'une bande n'est arrivé nulle part.
+
+Une demi-seconde de recharge entre tes tirs, pour que la table ait un rythme.
 
 **Tu ne touches que ton côté du mur.** Tes disques pas encore passés, et les
 siens qui ont atterri chez toi — ceux-là comptent pour lui, alors les renvoyer de
@@ -232,6 +235,7 @@ apps/games/…         un jeu = une app Django qui s'enregistre toute seule
 static/js            bus, socket, mascot, line, chat, blast, joystick, pixelpad,
                      waiting (LA barre d'attente), et un module par jeu dans
                      games/
+templates/partials   la ligne + les mascottes (plein format et en coin)
 templates/           base, salon, appairage, une page par jeu, partiels
 docs/                le contrat temps réel, et les idées de jeux
 ```
@@ -253,20 +257,18 @@ là que sortent tous les états envoyés, et c'est donc le seul endroit où un
 secret peut fuir. C'est ce qui permet à Désamorçage d'envoyer la bombe à l'un et
 le manuel à l'autre sans code spécial ailleurs.
 
-Trois **formes de jeu**, et rien d'autre :
+Deux **formes de jeu**, et rien d'autre :
 
 - **Coup déterministe** (Lancer franc) — un tour, c'est une impulsion. Le serveur
   simule tout et renvoie les images ; les deux navigateurs rejouent les mêmes.
-  Aucun socket propre, rien à désynchroniser.
-- **Manche simultanée** (Disques) — la même physique, mais les *deux* impulsions
-  partent dans une seule simulation. Chacun arme son coup, la manche se résout
-  quand le dernier est armé, et le choix de l'autre reste caché jusque-là.
-- **Simulation vivante** (Duel aérien, Course, Concours de tirs) — la vérité est
+  Aucun socket propre, rien à désynchroniser. C'est la bonne forme quand
+  l'attente entre les tours *fait partie* du jeu.
+- **Simulation vivante** (Duel aérien, Course, Concours de tirs, Disques) — la vérité est
   une boucle sur le serveur, à 40 Hz, avec 20 instantanés par seconde sur le fil.
   Le jeu ne fournit que sa physique ; la boucle, la diffusion, la pause quand
   quelqu'un se déconnecte et l'enregistrement du résultat sont partagés.
 
-Dans les trois cas, **un résultat n'est jamais une action que le navigateur peut
+Dans les deux cas, **un résultat n'est jamais une action que le navigateur peut
 envoyer**. Un navigateur ne peut pas se déclarer vainqueur.
 
 Le détail de chaque message qui traverse un socket est dans

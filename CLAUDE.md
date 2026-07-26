@@ -54,9 +54,10 @@ judging step — because there is nothing left to audit.
    when the window closes the cells stop being *sent*, not merely hidden.
 5. **A replay is driven by the clock, never by a frame counter.** Browsers
    pause `requestAnimationFrame` in a hidden tab. A counted replay
-   (`freethrow`, `discs`) froze mid-flight forever there, leaving the shot
-   un-settled and the player unable to take another. Index into the frames
-   with elapsed time so returning to the tab skips to the end.
+   (`freethrow`, and `discs` when it still had one) froze mid-flight forever
+   there, leaving the shot un-settled and the player unable to take another.
+   Index into the frames with elapsed time so returning to the tab skips to the
+   end.
 6. **A game's `options` are the setup whitelist.** `core/views.py::_config_from`
    writes only keys the game declared, clamped to the declared range — a
    hand-made POST cannot invent a config that makes a match unfinishable.
@@ -77,14 +78,13 @@ judging step — because there is nothing left to audit.
    get is a dial, so dodging "the columns for four" is not enough), and nothing
    narrows the one opening. Furniture may make a shot *harder*; a board where
    some disc has no route across is not hard, it is unwinnable.
-9. **Simultaneous means hidden.** `discs` resolves a round only once both
-   players have armed a flick, and until it resolves `public_state` sends
-   `locked` (*whether* each of you has committed) and never *what* — the disc a
-   player picked comes back only to that player, as `armed`. A simultaneous
-   round where the second player can see the first one's choice is a turn-based
-   round wearing a costume. The same projection also has to keep the round
-   *resolvable*: a player with nothing on their half of the table owes no flick
-   (`_owed_by`), or the round hangs waiting for a move that cannot be made.
+9. **A live board's win condition must require rest.** `discs` runs
+   continuously, so "every one of your discs is across" is true for a moment
+   about any disc merely *passing through* the far camp on its way to a cushion.
+   `has_won` requires them stopped, and for the same reason a disc has to be at
+   rest to be flicked — otherwise you would be steering one in flight. Both are
+   pinned in `tests/test_discs.py`; both were learned by turning this game live
+   after two turn-based versions of it.
 10. **A shot that ends a game gets two presses.** `pinbreak`'s "tout bon" marks
    every case exact and closes the round, and `undo` cannot reach a solved lane
    — so it is armed by the first press and sent by the second (`.is-armed` in
@@ -161,34 +161,33 @@ The nine games, in room order:
 | `defuse` | Désamorçage | turn-based, **co-operative**, wall-clock fuse |
 | `freethrow` | Lancer franc | turn-based, deterministic shot physics |
 | `shootout` | Concours de tirs | realtime (`/ws/shootout/`), 3-D, free-fire |
-| `discs` | Disques | **simultaneous**, deterministic board physics |
+| `discs` | Disques | realtime (`/ws/table/`), board physics |
 | `racer` | Course | realtime (`/ws/race/`) |
 
-## Three shapes of game
-
-Everything here is one of three patterns. Pick the one that fits before writing
-anything — it decides the whole file layout, and it is not cheap to change
-later.
+## Two shapes of game
 
 **Deterministic shot** (`freethrow`). A turn is one impulse. The server
 simulates the whole thing in a pure-Python module, stores the resulting
 positions in `Match.state` and the frames in `state["last"]`, and both browsers
 replay the same frames. No socket of its own, nothing to desynchronise, nothing
-a client can fake. Prefer this whenever a turn is a single physical action.
+a client can fake. Right when a turn is a single physical action *and* the
+waiting between turns is part of the game — which, in practice, means a game
+where you are reasoning rather than aiming.
 
-**Simultaneous round** (`discs`). The same physics, but *both* impulses go into
-one simulation: each player arms a move, the round resolves when the last one
-lands, and the frames go to both. Still no socket of its own. Two things this
-shape always owes you, both spelled out in invariants #9: the other player's
-choice stays out of `public_state` until it resolves, and a player who *cannot*
-move must not be waited for.
+**Live simulation** (`skyduel`, `racer`, `shootout`, `discs`). The truth is a
+loop on the server. The game supplies a Django-free sim exposing `finished`,
+`step(dt)`, `snapshot()` and `set_input(pid, payload)`, plus a `SimConsumer`
+subclass with `sim_kwargs()` and `score_from()`. Everything else — the 40 Hz
+loop, 20 Hz snapshots, the standing start, the pause when a partner drops, the
+settle — is inherited. Physics inside `step()` subdivides its own timestep
+(invariant #11).
 
-**Live simulation** (`skyduel`, `racer`, `shootout`). The truth is a loop on the
-server. The game supplies a Django-free sim exposing `finished`, `step(dt)`,
-`snapshot()` and `set_input(pid, payload)`, plus a `SimConsumer` subclass with
-`sim_kwargs()` and `score_from()`. Everything else — the 40 Hz loop, 20 Hz
-snapshots, the pause when a partner drops, the settle — is inherited. Physics
-inside `step()` subdivides its own timestep (invariant #11).
+There used to be a third shape, a *simultaneous round*: both players armed a
+move in secret and the server played the pair out into replay frames. `discs`
+was it, briefly. It is recorded here because it is a reasonable-looking design
+that was wrong twice — the appeal of a table like that is that nothing ever
+waits, and every version which made one player wait for the other was a worse
+game than the physics deserved. If a new game is about *aiming*, it is live.
 
 ## Adding a tenth game
 
@@ -203,6 +202,10 @@ inside `step()` subdivides its own timestep (invariant #11).
 4. A template and a JS module that renders `match.state` and sends intent.
 5. Add the app to `LOCAL_APPS` in `config/settings/base.py`; add a route to
    `config/routing.py` only if it is realtime.
+6. A realtime game gets the standing start for free — `SimSession.countdown`
+   sends `{prefix}.countdown` once a second before the loop starts, and the
+   client only has to render the number. It is `settings.SIM_COUNTDOWN`, set to
+   0 under the test settings so socket tests do not each pay three seconds.
 
 Nothing in `apps/games/core` should change for a new game. `core/realtime.py`
 was extracted precisely so the second realtime game did not have to copy the

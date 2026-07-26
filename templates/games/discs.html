@@ -7,19 +7,27 @@
   the very bottom of it, and every line of chrome here pushes them off screen.
   The rules live in a fold-out instead of three permanent paragraphs.
   {% endcomment %}
-  <section class="stack" style="--step:.55rem" data-dc-root>
+  <section class="stack" style="--step:.55rem">
     <div class="row">
       <h2 style="margin:0">Disques</h2>
-      <span class="turn" data-dc="turn">…</span>
-      <span class="pill mono" data-dc="readout"></span>
-      <span class="muted" data-dc="hint"></span>
+      <span class="pill mono">{{ spec.mode_label|default:match.mode }}</span>
+      <span class="pill mono">Tire quand tu veux</span>
     </div>
+
+    {% comment %}
+    The HUD sits *above* the table, not over it. This board is portrait and both
+    of your starting rows are within a disc's width of the top and bottom edges —
+    an overlaid score panel lands squarely on your duo's discs.
+    {% endcomment %}
+    <div class="table-hud" data-dc="hud"></div>
 
     <div class="table">
       <canvas data-dc="board"></canvas>
+      <div class="arena__veil" data-dc="veil">
+        <strong>On installe la table…</strong>
+        <p class="muted" style="margin:0">Un instant.</p>
+      </div>
     </div>
-
-    <div class="scoreboard" data-dc="score"></div>
 
     <details class="card card--shared">
       <summary>Comment on joue</summary>
@@ -29,16 +37,20 @@
         vers l'arrière et lâche, comme une fronde.
       </p>
       <p class="muted" style="margin:.4rem 0 0">
-        <strong>Vous tirez en même temps.</strong> Ton tir s'arme et attend le sien ;
-        quand les deux sont armés, les deux disques partent ensemble et peuvent
-        <em>se rentrer dedans</em> au milieu de la table. Tu ne vois pas quel disque
-        ton duo a choisi, et il ne voit pas le tien.
+        <strong>La table ne s'arrête jamais.</strong> Personne n'attend personne : tu tires
+        quand tu veux, et un disque que ton duo a lâché il y a deux secondes roule encore
+        pendant que tu vises. Un disque doit être <em>arrêté</em> pour être tiré — sinon tu
+        le piloterais en vol — et il y a une demi-seconde de recharge entre tes tirs.
       </p>
       <p class="muted" style="margin:.4rem 0 0">
         <strong>Tu ne touches que ton côté du mur.</strong> Tes disques pas encore passés,
         et les siens qui ont atterri chez toi — ceux-là comptent pour lui, alors les
-        renvoyer de l'autre côté est le meilleur coup de défense. Ce qui est au-delà du
-        mur est hors de portée, et affiché en retrait.
+        renvoyer de l'autre côté est le meilleur coup de défense. Ce qui est au-delà du mur
+        est hors de portée, et affiché en retrait.
+      </p>
+      <p class="muted" style="margin:.4rem 0 0">
+        Tu gagnes quand tous tes disques sont <em>immobiles</em> de l'autre côté. Un disque
+        qui traverse le camp d'en face en direction d'une bande n'est arrivé nulle part.
       </p>
       <p class="muted" style="margin:.4rem 0 0">
         <strong>Le mobilier.</strong> Les quilles d'acier renvoient. Les
@@ -54,19 +66,20 @@
 
   {% include "partials/chat.html" %}
 
-  {{ bootstrap|json_script:"bootstrap" }}
   <script type="module">
     import { bootRoom } from "{% static 'js/room.js' %}";
     import { mountDiscs } from "{% static 'js/games/discs.js' %}";
-    const { bus, socket } = bootRoom({
+    bootRoom({
       stageEl: document.querySelector('[data-stage]'),
       chatEl: document.querySelector('[data-chat-root]'),
       you: {{ user.pk }},
     });
     mountDiscs({
-      root: document.querySelector('[data-dc-root]'),
-      bus, socket,
-      bootstrap: JSON.parse(document.getElementById('bootstrap').textContent),
+      canvas: document.querySelector('[data-dc="board"]'),
+      veil: document.querySelector('[data-dc="veil"]'),
+      hud: document.querySelector('[data-dc="hud"]'),
+      matchId: {{ match.id }},
+      you: {{ user.pk }},
     });
   </script>
 {% endblock %}

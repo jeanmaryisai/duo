@@ -1,10 +1,13 @@
-/* Disques — a sling, a wall with a gap, and a replay.
+/* Disques — a sling, a wall with a gap, and a table that never stops.
 
-   Pick a disc **on your half of the table** — yours, or one of theirs that has
-   landed there — drag *backwards* from it like a slingshot and let go. That arms
-   your shot; the board does not move until your duo has armed theirs too, and
-   then both discs fly in the same simulation. The server plays the whole rebound
-   out and sends the frames back; this file replays them.
+   The board is **live**. It runs on the server at 40 Hz and arrives here as 20
+   snapshots a second, interpolated at display rate — the same contract as the
+   race and the dogfight. Either of you flicks whenever you like; a disc your duo
+   let go two seconds ago is still rolling while you line yours up.
+
+   Pick a disc **on your half of the table** that has come to a stop — yours, or
+   one of theirs that has landed there — drag *backwards* from it like a
+   slingshot, and let go.
 
    The board is always drawn with **your** camp at the bottom. Both of you are
    holding a phone the same way up, so the alternative would be one of you
@@ -30,6 +33,7 @@ const C = {
 const PX = 3;
 
 const snap = (v) => Math.round(v / PX) * PX;
+const lerp = (a, b, t) => a + (b - a) * t;
 
 /** A filled circle made of pixel rows. */
 function pixelDisc(ctx, cx, cy, r, fill) {
@@ -59,31 +63,45 @@ function bevelRect(ctx, x, y, w, h, fill, hi, lo) {
   ctx.fillRect(snap(x), snap(y), PX, snap(h) - PX);
 }
 
-export function mountDiscs({ root, bus, socket, bootstrap }) {
-  const canvas = root.querySelector('[data-dc="board"]');
+
+export function mountDiscs({ canvas, matchId, you, veil, hud }) {
   const ctx = canvas.getContext('2d');
-  const els = {
-    turn: root.querySelector('[data-dc="turn"]'),
-    score: root.querySelector('[data-dc="score"]'),
-    hint: root.querySelector('[data-dc="hint"]'),
-    readout: root.querySelector('[data-dc="readout"]'),
+
+  function showVeil(title, detail) {
+    if (!veil) return;
+    veil.hidden = false;
+    veil.innerHTML = '';
+    const strong = document.createElement('strong');
+    strong.textContent = title;
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.style.margin = '0';
+    p.textContent = detail;
+    veil.append(strong, p);
+  }
+  const hideVeil = () => {
+    if (!veil) return;
+    veil.hidden = true;
+    veil.classList.remove('is-count');
   };
-  let current = bootstrap;
-  let geom = bootstrap.state.board;
+
+  /** The standing start. The number comes from the server, once a second, so
+   *  both screens say the same thing at the same moment. */
+  function showCount(left) {
+    showVeil(left > 0 ? String(left) : 'PARTEZ\u00a0!', left > 0 ? 'Pr\u00eats\u00a0?' : '');
+    veil?.classList.add('is-count');
+  }
 
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let prev = null;
+  let next = null;
+  let prevAt = 0;
+  let nextAt = 0;
+  let geom = null;
   let selected = null;                   // disc id being aimed
   const sling = { dragging: false, dx: 0, dy: 0 };
-  // Clock-driven, not frame-counted: a browser pauses requestAnimationFrame in
-  // a hidden tab, and a counted replay would sit frozen forever — leaving the
-  // board showing a half-finished shot with no way to take the next one.
-  const FRAME_MS = 1000 / 30;   // the board is sampled at 30 frames a second
-  let replay = null;
-  let replayStart = 0;
-  let replayAt = 0;
   let banner = '';
-  let pending = [];             // contacts the server reported, waiting for their frame
-  let sparks = [];              // …and the ones currently on screen
+  let sparks = [];
 
   function resize() {
     const rect = canvas.getBoundingClientRect();
@@ -94,16 +112,75 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
   new ResizeObserver(resize).observe(canvas);
   resize();
 
-  //: True while your own shot is still yours to choose. There is no turn: what
-  //: stops you aiming is having already armed one, the replay running, or having
-  //: nothing left on your half of the table.
-  const armed = () => Boolean(current.state.locked?.[String(current.you)]);
-  const reach = () => current.state.reach || [];
-  const canAim = () => !armed() && reach().length > 0
-    && !current.state.over && current.status !== 'finished' && !replay;
+  /* --- socket ------------------------------------------------------------ */
+  const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+  const ws = new WebSocket(`${scheme}://${location.host}/ws/table/${matchId}/`);
+  ws.addEventListener('open', () => showVeil('On installe la table\u2026', 'Un instant.'));
+  ws.addEventListener('close', () =>
+    showVeil('Connexion perdue', 'Recharge la page pour revenir \u00e0 la table.'));
+
+  ws.addEventListener('message', (event) => {
+    const frame = JSON.parse(event.data);
+    if (frame.type === 'table.countdown') { showCount(frame.payload?.in ?? 0); return; }
+    if (frame.type === 'table.waiting') {
+      showVeil(
+        frame.payload?.reason === 'partner_left' ? 'Ton duo a quitt\u00e9 la table' : 'En attente de ton duo',
+        'La partie d\u00e9marre toute seule d\u00e8s que vous \u00eates deux.',
+      );
+      return;
+    }
+    if (frame.type === 'table.result') {
+      const winner = frame.payload?.winner;
+      showVeil(
+        winner == null ? '\u00c9galit\u00e9\u00a0!' : (winner === you ? 'Tu gagnes \u2726' : 'Ton duo gagne'),
+        'Table vid\u00e9e.',
+      );
+      return;
+    }
+    if (frame.type !== 'table.tick') return;
+    hideVeil();
+    prev = next || frame.payload;
+    next = frame.payload;
+    prevAt = nextAt || performance.now();
+    nextAt = performance.now();
+    geom = frame.payload.board;
+    frame.payload.events?.forEach(handleEvent);
+    renderHud(frame.payload);
+  });
+
+  function handleEvent(event) {
+    if (event.t === 'end') {
+      banner = event.pid === you ? 'GAGN\u00c9' : (event.pid == null ? '\u00c9GALIT\u00c9' : 'PERDU');
+      return;
+    }
+    if (event.t === 'flick') return;
+    if (event.x == null) return;
+    sparks.push({ x: event.x, y: event.y, kind: event.t, life: 1 });
+  }
+
+  /* --- who am I, and what may I touch ----------------------------------- */
+  const mine = () => next?.camps?.[String(you)] || 'bottom';
   // If you are the top player the board is flipped for you, so a drag "down"
   // on your screen is a drag "up" in world coordinates.
-  const flipped = () => current.state.you_are === 'top';
+  const flipped = () => mine() === 'top';
+  const running = () => Boolean(next) && !next.over;
+
+  /** Which discs are yours to flick: on your half of the table, and stopped.
+   *
+   *  Derived here from positions both of you can already see, so it reveals
+   *  nothing — it saves offering a sling on a disc the server will refuse. The
+   *  server checks it again on arrival; this is a courtesy, not a gate. */
+  function reachable() {
+    if (!next || !geom) return [];
+    const camp = mine();
+    return next.discs.filter((d) => {
+      const side = d.y >= geom.wall_y ? 'bottom' : 'top';
+      return side === camp && !d.go;
+    });
+  }
+
+  const cooling = () => (next?.cool?.[String(you)] ?? 0) > 0;
+  const canAim = () => running() && !cooling() && reachable().length > 0;
 
   /* --- coordinates ------------------------------------------------------ */
   function toWorld(event) {
@@ -116,21 +193,16 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
 
   const view = (x, y) => (flipped() ? { x: geom.w - x, y: geom.h - y } : { x, y });
 
-  const discById = (id) => current.state.discs.find((d) => d.id === id);
+  const discById = (id) => next?.discs.find((d) => d.id === id);
 
   /** The nearest *reachable* disc within a thumb's reach, not the one exactly
    *  under the pointer: the table can render small, and a 19-unit disc is then a
-   *  target a few pixels across.
-   *
-   *  Filtered by `reach` rather than picked first and refused later: offering a
-   *  sling on a disc the server will reject teaches the wrong rule. */
+   *  target a few pixels across. */
   function discAt(point) {
     const grab = geom.disc_r * 2.4;
-    const mine = new Set(reach());
     let best = null;
     let bestDist = Infinity;
-    current.state.discs.forEach((d) => {
-      if (!mine.has(d.id)) return;
+    reachable().forEach((d) => {
       const dist = Math.hypot(d.x - point.x, d.y - point.y);
       if (dist < bestDist && dist <= grab) { best = d; bestDist = dist; }
     });
@@ -143,17 +215,17 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
     if (!canAim()) return;
     const point = toWorld(event);
     const disc = discAt(point);
-    // Press on a disc to pick it up; press anywhere else to keep pulling the
-    // one you already chose. Requiring every drag to *start* on the disc made
-    // the game unplayable at small sizes.
+    // Press on a disc to pick it up; press anywhere else to keep pulling the one
+    // you already chose. Requiring every drag to *start* on the disc made the
+    // game unplayable at small sizes.
     if (disc) selected = disc.id;
-    else if (selected == null) return;
+    else if (selected == null || !discById(selected)) return;
     event.preventDefault();
     canvas.setPointerCapture(event.pointerId);
     sling.dragging = true;
-    sling.dx = point.x - discById(selected).x;
-    sling.dy = point.y - discById(selected).y;
-    paintReadout();
+    const from = discById(selected);
+    sling.dx = point.x - from.x;
+    sling.dy = point.y - from.y;
   });
 
   canvas.addEventListener('pointermove', (event) => {
@@ -163,7 +235,6 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
     if (!disc) return;
     sling.dx = point.x - disc.x;
     sling.dy = point.y - disc.y;
-    paintReadout();
   });
 
   const power = () => Math.min(1, Math.hypot(sling.dx, sling.dy) / (geom.h * 0.30));
@@ -174,35 +245,61 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
     const pull = Math.hypot(sling.dx, sling.dy);
     // A tap is not a shot: it selects the disc and leaves it selected, so the
     // next drag can start anywhere.
-    if (pull < 14 || selected == null) { sling.dx = sling.dy = 0; paintReadout(); return; }
+    if (pull < 14 || selected == null) { sling.dx = sling.dy = 0; return; }
     // A sling fires *away* from the pull, like every slingshot ever.
     const angle = Math.atan2(-sling.dy, -sling.dx);
-    socket.send('match.action', {
-      match: current.id, action: 'flick',
-      payload: { disc: selected, angle, power: power() },
-    });
+    ws.send(JSON.stringify({
+      type: 'table.input',
+      payload: { flick: { disc: selected, angle, power: power() } },
+    }));
     selected = null;
     sling.dx = sling.dy = 0;
   };
   canvas.addEventListener('pointerup', fire);
   canvas.addEventListener('pointercancel', () => { sling.dragging = false; selected = null; });
 
-  function paintReadout() {
-    const pull = Math.hypot(sling.dx, sling.dy);
-    if (sling.dragging && pull >= 14) {
-      els.readout.textContent = `${Math.round(power() * 100)} %`;
-    } else {
-      els.readout.textContent = selected == null ? '' : 'disque choisi';
-    }
-  }
+  /* --- HUD -------------------------------------------------------------- */
+  function renderHud(state) {
+    if (!hud) return;
+    hud.innerHTML = '';
 
+    // Yours on the left, always \u2014 the same end of the bar as the end of the
+    // table you are playing from, on both phones.
+    const order = Object.entries(state.camps)
+      .sort((a, b) => (a[0] === String(you) ? -1 : b[0] === String(you) ? 1 : 0));
+
+    const side = (uid, camp) => {
+      const box = document.createElement('div');
+      box.className = `table-hud__side${uid === String(you) ? ' is-me' : ''}`;
+      box.style.setProperty('--who', INK[camp]);
+      const across = document.createElement('strong');
+      across.textContent = `${state.scored[uid]} / ${state.per_player}`;
+      const meta = document.createElement('span');
+      meta.className = 'muted mono';
+      const tags = [`${state.shots[uid]} tir${state.shots[uid] > 1 ? 's' : ''}`];
+      // The cooldown is the one thing that decides whether a drag does anything,
+      // so it says so rather than the drag silently doing nothing.
+      if ((state.cool[uid] ?? 0) > 0) tags.push('recharge');
+      meta.textContent = tags.join(' \u00b7 ');
+      box.append(across, meta);
+      return box;
+    };
+
+    const clock = document.createElement('div');
+    clock.className = 'table-hud__clock';
+    const left = Math.max(0, Math.ceil(state.left));
+    clock.textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+    clock.classList.toggle('is-urgent', left <= 20);
+
+    hud.append(side(...order[0]), clock, side(...order[1]));
+  }
   /* --- the static board, painted once ----------------------------------- */
   let layer = null;
   let layerKey = '';
 
   function buildLayer() {
-    const table = current.state.table || { pegs: [], bars: [], slants: [], sand: [] };
-    const key = JSON.stringify([geom, table, current.state.you_are]);
+    const table = next.table || { pegs: [], bars: [], slants: [], sand: [] };
+    const key = JSON.stringify([geom, table, mine()]);
     if (layerKey === key && layer) return;
     layerKey = key;
     layer = document.createElement('canvas');
@@ -240,8 +337,8 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
     // rather than two ends of one. The frame carries the meaning; the wash only
     // has to whisper it. Starts *below* the wall, not at the exact midpoint: a
     // tint edge under the wall reads as a second seam.
-    const mine = current.state.you_are;
-    const ink = INK[mine] || INK.bottom;
+    const camp = mine();
+    const ink = INK[camp] || INK.bottom;
     const wallBottom = geom.wall_y + geom.wall_h / 2;
     g.fillStyle = `${ink}07`;
     g.fillRect(0, snap(wallBottom), geom.w, geom.h - wallBottom);
@@ -363,7 +460,7 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
    *  Out-of-reach discs are dimmed rather than hidden: where your duo's discs
    *  sit is the whole read on the game. 0.62 is deliberate — enough that the
    *  wall feels like a wall, not enough to make their half guesswork. */
-  function drawDisc(x, y, owner, { chosen = false, out = false, locked = false } = {}) {
+  function drawDisc(x, y, owner, { chosen = false, out = false } = {}) {
     const p = view(x, y);
     const r = geom.disc_r;
     const ink = INK[owner] || INK.bottom;
@@ -374,12 +471,10 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
     pixelDisc(ctx, p.x, p.y, r * 0.34, 'rgba(10,18,13,.35)');
     pixelDisc(ctx, p.x, p.y, r * 0.2, ink);
     ctx.globalAlpha = 1;
-    if (chosen || locked) {
-      // Solid brass once the shot is armed, dashed paper while you are still
-      // choosing: armed is a commitment and should not look like a hover.
-      ctx.strokeStyle = locked ? C.brass : C.paper;
+    if (chosen) {
+      ctx.strokeStyle = C.paper;
       ctx.lineWidth = PX;
-      ctx.setLineDash(locked ? [] : [PX * 2, PX * 2]);
+      ctx.setLineDash([PX * 2, PX * 2]);
       ctx.strokeRect(snap(p.x - r) - PX, snap(p.y - r) - PX,
                      snap(r * 2) + 2 * PX, snap(r * 2) + 2 * PX);
       ctx.setLineDash([]);
@@ -387,7 +482,7 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
   }
 
   function drawSling() {
-    const disc = current.state.discs.find((d) => d.id === selected);
+    const disc = discById(selected);
     if (!disc) return;
     const from = view(disc.x, disc.y);
     const pullEnd = view(disc.x + sling.dx, disc.y + sling.dy);
@@ -425,11 +520,25 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
     ctx.stroke();
   }
 
+
+  function drawBanner() {
+    if (!banner) return;
+    const won = banner === 'GAGNÉ';
+    ctx.font = `${9 * PX}px "Press Start 2P", monospace`;
+    ctx.textAlign = 'center';
+    const w = ctx.measureText(banner).width + PX * 10;
+    const y = geom.h * 0.5 - 22 * PX;
+    bevelRect(ctx, geom.w / 2 - w / 2, y - PX * 9, w, PX * 14,
+              won ? C.brass : C.wall, won ? C.brassHi : C.wallHi,
+              won ? C.brassLo : C.wallLo);
+    ctx.fillStyle = won ? '#2b2100' : C.paper;
+    ctx.fillText(banner, geom.w / 2, y + PX * 1.5);
+    ctx.textAlign = 'left';
+  }
+
+
+  /* --- the frame --------------------------------------------------------- */
   function drawSparks() {
-    // Each contact waits for the frame the server says it happened on.
-    while (pending.length && pending[0].f <= replayAt) {
-      sparks.push({ ...pending.shift(), life: 1 });
-    }
     sparks = sparks.filter((s) => s.life > 0);
     sparks.forEach((s) => {
       const p = view(s.x, s.y);
@@ -447,129 +556,34 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
     });
   }
 
-  function drawBanner() {
-    if (!banner) return;
-    const won = banner === 'GAGNÉ';
-    ctx.font = `${9 * PX}px "Press Start 2P", monospace`;
-    ctx.textAlign = 'center';
-    const w = ctx.measureText(banner).width + PX * 10;
-    const y = geom.h * 0.5 - 22 * PX;
-    bevelRect(ctx, geom.w / 2 - w / 2, y - PX * 9, w, PX * 14,
-              won ? C.brass : C.wall, won ? C.brassHi : C.wallHi,
-              won ? C.brassLo : C.wallLo);
-    ctx.fillStyle = won ? '#2b2100' : C.paper;
-    ctx.fillText(banner, geom.w / 2, y + PX * 1.5);
-    ctx.textAlign = 'left';
-  }
-
   function frame(now) {
     requestAnimationFrame(frame);
+    if (!next || !geom) return;
+    const span = Math.max(nextAt - prevAt, 1);
+    const t = Math.min((now - nextAt) / span + 1, 1.4);
     const scale = canvas.width / geom.w;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.imageSmoothingEnabled = false;
     buildLayer();
     ctx.drawImage(layer, 0, 0);
 
-    if (replay) {
-      replayAt = Math.floor((now - replayStart) / FRAME_MS);
-      const row = replay.frames[Math.min(replayAt, replay.frames.length - 1)];
-      // Both launched discs are ringed: two of them are moving on their own
-      // account and following your own through the traffic is the point.
-      const flicked = new Set((replay.flicks || []).map((f) => f.disc));
-      replay.order.forEach((id, index) => {
-        const owner = replay.owners[id];
-        drawDisc(row[index * 2], row[index * 2 + 1], owner, { chosen: flicked.has(id) });
+    // Matched by id, not by index: a snapshot is a list and nothing promises the
+    // order will hold.
+    const before = new Map((prev?.discs || []).map((d) => [d.id, d]));
+    const grabbable = new Set(reachable().map((d) => d.id));
+    next.discs.forEach((disc) => {
+      const was = before.get(disc.id) || disc;
+      drawDisc(lerp(was.x, disc.x, t), lerp(was.y, disc.y, t), disc.owner, {
+        chosen: disc.id === selected,
+        out: !grabbable.has(disc.id),
       });
-      if (replayAt >= replay.frames.length + 6) replay = null;
-    } else {
-      const mine = new Set(reach());
-      const lockedDisc = current.state.armed;
-      current.state.discs.forEach((disc) => {
-        drawDisc(disc.x, disc.y, disc.owner, {
-          chosen: disc.id === selected,
-          locked: disc.id === lockedDisc,
-          out: !mine.has(disc.id),
-        });
-      });
-      if (sling.dragging) drawSling();
-    }
+    });
+    if (sling.dragging) drawSling();
 
     drawSparks();
     drawBanner();
   }
   requestAnimationFrame(frame);
 
-  /* --- state ------------------------------------------------------------ */
-  function render(state) {
-    const previousRounds = current.state.rounds;
-    current = state;
-    geom = state.state.board;
-
-    const st = state.state;
-    const finished = state.status === 'finished' || st.over;
-    const locked = st.locked || {};
-    const theirId = Object.keys(locked).find((id) => id !== String(state.you));
-    const theirsArmed = Boolean(locked[theirId]);
-    const stuck = reach().length === 0;
-
-    els.turn.textContent = finished
-      ? (st.winner === state.you ? 'Tu gagnes ✦'
-        : (st.winner == null ? 'Égalité' : 'Ton duo gagne'))
-      : (armed() ? 'Tir armé' : (stuck ? 'Rien à ta portée' : 'À toi de viser'));
-    els.turn.className = `turn ${canAim() ? 'turn--yours' : 'turn--theirs'}`;
-    window.duo?.setTension(canAim());
-
-    const per = st.per_player;
-    els.score.innerHTML = Object.entries(st.scored).map(([uid, across]) => {
-      const camp = st.camps[uid];
-      const mine = uid === String(state.you);
-      // The bottom line does double duty: with a shot armed it is *the* waiting
-      // indicator for this game, and it says it on both sides at once.
-      return `<div class="score-side" style="--who:${INK[camp]}">
-        <span class="eyebrow" style="margin:0">${mine ? 'Toi' : 'Ton duo'}</span>
-        <strong>${across} / ${per}</strong>
-        <span class="muted mono">${!finished && locked[uid] ? '◉ tir armé' : 'disques passés'}</span>
-      </div>`;
-    }).join('');
-
-    els.hint.textContent = finished ? ''
-      : armed()
-        ? (theirsArmed ? 'Les deux tirs partent…' : "En attente du tir de ton duo.")
-        : stuck
-          ? "Tout est de l'autre côté du mur — attends qu'un disque revienne."
-          : (theirsArmed
-            ? 'Son tir est armé, tu ne sais pas lequel. À toi.'
-            : 'Choisis un disque de ton côté, tire vers l\'arrière, puis lâche.');
-
-    // The shared pending bar: your shot is armed and the board is waiting on
-    // theirs. This is the one state in the game where nothing you do matters.
-    window.duo?.waiting(
-      !finished && armed() && !theirsArmed ? 'Ton tir est armé — il manque le sien' : null,
-    );
-
-    // A new round: replay it. Owners are needed by id because the frame rows are
-    // just coordinates.
-    const last = st.last;
-    if (last && st.rounds !== previousRounds) {
-      const owners = {};
-      state.state.discs.forEach((d) => { owners[d.id] = d.owner; });
-      replay = { ...last, owners };
-      replayStart = performance.now();
-      replayAt = 0;
-      sparks = [];
-      // Queued in frame order; drawSparks releases each one when the replay
-      // reaches the frame the server stamped it with.
-      pending = (last.events || [])
-        .map((e) => ({ x: e.x, y: e.y, kind: e.t, f: e.f || 0 }))
-        .sort((a, b) => a.f - b.f);
-    }
-    // Both sets can come home on the same round now that the discs move at the
-    // same time, so there is a third outcome to name.
-    banner = finished
-      ? (st.winner === state.you ? 'GAGNÉ' : (st.winner == null ? 'ÉGALITÉ' : 'PERDU'))
-      : '';
-  }
-
-  bus.on('match.state', (state) => { if (state.id === current.id) render(state); });
-  render(bootstrap);
+  return { close: () => ws.close() };
 }

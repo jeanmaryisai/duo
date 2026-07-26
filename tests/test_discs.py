@@ -8,40 +8,47 @@ containment and about what "in the other camp" means.
 from __future__ import annotations
 
 import math
-import types
 
 import pytest
 
-from apps.games.core.engine import ActionError
 from apps.games.discs import board as physics
-from apps.games.discs.engine import DiscsEngine
+from apps.games.discs.board import Board
 
 
-class FakeUser:
-    def __init__(self, pk):
-        self.pk = pk
+def settle(discs, table, seconds: float = 6.0) -> list:
+    """Run a loose set of discs on a table until everything stops.
+
+    The physics used to be exercised through a `simulate()` that produced replay
+    frames for a turn. The board is live now and there are no frames, so this
+    drives the very same `advance` the running game does — which is the point:
+    every containment guarantee below is asserted against the code that actually
+    moves the discs, not against a second copy kept for the tests.
+    """
+    events: list = []
+    time = 0.0
+    while time < seconds and any(d.moving() for d in discs):
+        physics.advance(discs, table, physics.STEP, events)
+        time += physics.STEP
+    return events
 
 
-class FakeCouple:
-    def __init__(self, users):
-        self._users = users
-
-    def members(self):
-        return self._users
-
-    def partner_of(self, user):
-        return next(u for u in self._users if u.pk != user.pk)
+def make_board(discs: int = 3, layout: str = "classique", seconds: float = 210.0) -> Board:
+    return Board([1, 2], bottom=1, per_player=discs, layout_name=layout, seconds=seconds)
 
 
-def make_match(discs=3, layout="classique"):
-    a, b = FakeUser(1), FakeUser(2)
-    match = types.SimpleNamespace(
-        couple=FakeCouple([a, b]), created_by_id=1, pk=5,
-        config={"discs": discs, "layout": layout}, state={},
-    )
-    engine = DiscsEngine()
-    match.state = engine.initial_state(match)
-    return engine, match, a, b
+def rest(board: Board, seconds: float = 8.0) -> None:
+    """Step until the table is quiet again, or give up.
+
+    Always steps *before* checking. A queued flick is consumed by `step`, so a
+    loop that asked "is anything moving?" first would return having never taken
+    the shot — which is exactly how this helper was wrong the first time.
+    """
+    for tick in range(int(seconds * 40)):
+        board.step(1 / 40)
+        if board.finished:
+            return
+        if tick > 3 and not any(d.moving() for d in board.discs):
+            return
 
 
 # --- geometry ---------------------------------------------------------------
@@ -142,7 +149,7 @@ def test_sand_takes_the_speed_out_of_a_disc():
     def travel(sand):
         disc = physics.Disc(id=0, owner=physics.BOTTOM, x=100.0, y=700.0)
         physics.launch(disc, 0.0, 0.35)               # straight across
-        physics.simulate([disc], physics.Table(sand=sand))
+        settle([disc], physics.Table(sand=sand))
         return disc.x - 100.0
 
     through = travel([physics.Sand(300.0, 700.0, 60.0)])
@@ -197,7 +204,7 @@ def test_nothing_ever_leaves_the_table(angle, name):
     discs = physics.starting_discs(4)
     physics.launch(discs[0], angle, 1.0)
     physics.launch(discs[1], angle + 1.0, 1.0)
-    physics.simulate(discs, physics.layout(name))
+    settle(discs, physics.layout(name))
 
     for disc in discs:
         assert physics.EDGE - 1 <= disc.x <= physics.W - physics.EDGE + 1
@@ -212,7 +219,7 @@ def test_no_disc_ends_up_inside_an_obstacle(name):
     discs = physics.starting_discs(4)
     for index, disc in enumerate(discs):
         physics.launch(disc, 0.4 * index - 1.1, 1.0)
-    physics.simulate(discs, table)
+    settle(discs, table)
 
     for disc in discs:
         for bar in table.bars:
@@ -228,16 +235,17 @@ def test_a_disc_fired_at_the_wall_does_not_tunnel_through_it():
     other side."""
     disc = physics.Disc(id=0, owner=physics.BOTTOM, x=80, y=physics.WALL_Y + 200)
     physics.launch(disc, -math.pi / 2, 1.0)          # straight up
-    physics.simulate([disc], physics.Table())
+    settle([disc], physics.Table())
     assert physics.camp_of(disc) != physics.TOP
 
 
 def test_everything_comes_to_rest():
+    """Nothing on this table may roll forever. The whole game hangs off it: a
+    disc has to be stopped to be flicked, and winning needs yours stopped."""
     discs = physics.starting_discs(4)
     for disc in discs:
         physics.launch(disc, 0.7, 1.0)
-    played = physics.simulate(discs, physics.layout())
-    assert played["seconds"] < physics.MAX_TIME
+    settle(discs, physics.layout(), seconds=6.0)
     assert all(not d.moving() for d in discs)
 
 
@@ -260,18 +268,20 @@ def test_every_disc_has_a_way_across_on_every_board(name):
             for power in (0.55, 0.75, 0.9, 1.0):
                 trial = physics.starting_discs(4)
                 physics.launch(trial[disc_id], angle, power)
-                physics.simulate(trial, table)
+                settle(trial, table)
                 if physics.camp_of(trial[disc_id]) == physics.TOP:
                     routes += 1
         assert routes, f"disc {disc_id} has no way across on {name!r}"
 
 
-def test_frames_carry_every_disc_in_a_stable_order():
-    discs = physics.starting_discs(3)
-    physics.launch(discs[0], -1.2, 0.9)
-    played = physics.simulate(discs, physics.layout())
-    assert all(len(row) == len(discs) * 2 for row in played["frames"])
-    assert len(played["frames"]) > 3
+def test_the_snapshot_carries_every_disc_with_its_id():
+    """The client interpolates by **id**, not by position in the list — a
+    snapshot is a list and nothing promises the order will hold."""
+    board = make_board(discs=3)
+    board.step(1 / 40)
+    snap = board.snapshot()
+    assert {d["id"] for d in snap["discs"]} == {d.id for d in board.discs}
+    assert {"id", "owner", "x", "y", "go"} <= set(snap["discs"][0])
 
 
 # --- reach ------------------------------------------------------------------
@@ -294,180 +304,202 @@ def test_a_disc_in_the_wall_is_still_reachable_by_somebody():
                + physics.reachable([disc], physics.TOP)) == 1
 
 
-# --- the engine -------------------------------------------------------------
-def test_one_flick_arms_and_leaves_the_board_alone():
-    engine, match, a, b = make_match(discs=3)
-    before = list(match.state["discs"])
-    outcome = engine.dispatch(match, a, "flick", {"disc": 0, "angle": -1.5, "power": 0.8})
-    assert outcome.finished is False
-    assert match.state["discs"] == before, "the board moved on one shot"
-    assert match.state["rounds"] == 0
-    assert engine.public_state(match, a)["locked"] == {str(a.pk): True, str(b.pk): False}
+# --- the live table ---------------------------------------------------------
+def test_the_board_moves_the_instant_you_flick():
+    """No arming, no waiting. This is the change that turned the game from a
+    round into a table: your duo does not have to have done anything."""
+    board = make_board(discs=3)
+    before = [(d.x, d.y) for d in board.discs]
+    board.set_input(1, {"flick": {"disc": 0, "angle": -1.5, "power": 0.8}})
+    board.step(1 / 40)
+    board.step(1 / 40)
+    assert [(d.x, d.y) for d in board.discs] != before
+    assert board.shots[1] == 1
+    assert board.shots[2] == 0, "nothing was asked of the other player"
 
 
-def test_the_board_moves_when_both_shots_are_in():
-    engine, match, a, b = make_match(discs=3)
-    before = list(match.state["discs"])
-    engine.dispatch(match, a, "flick", {"disc": 0, "angle": -1.5, "power": 0.8})
-    engine.dispatch(match, b, "flick", {"disc": 3, "angle": 1.5, "power": 0.8})
-
-    assert match.state["rounds"] == 1
-    assert match.state["discs"] != before
-    # Both impulses in one simulation is the point: two discs launched, one set
-    # of frames, so they can hit each other on the way.
-    assert len(match.state["last"]["flicks"]) == 2
-    assert match.state["last"]["order"] == [d["id"] for d in match.state["discs"]]
-    assert all(v is None for v in match.state["aims"].values()), "aims not cleared"
+def test_both_players_can_flick_in_the_same_breath():
+    board = make_board(discs=3)
+    board.set_input(1, {"flick": {"disc": 0, "angle": -1.5, "power": 0.8}})
+    board.set_input(2, {"flick": {"disc": 3, "angle": 1.5, "power": 0.8}})
+    board.step(1 / 40)
+    assert board.shots == {1: 1, 2: 1}
+    assert sum(1 for d in board.discs if d.moving()) >= 2
 
 
-def test_you_cannot_arm_two_shots_in_one_round():
-    engine, match, a, b = make_match(discs=3)
-    engine.dispatch(match, a, "flick", {"disc": 0, "angle": -1.5, "power": 0.8})
-    with pytest.raises(ActionError):
-        engine.dispatch(match, a, "flick", {"disc": 1, "angle": -1.5, "power": 0.8})
+def test_a_moving_disc_cannot_be_flicked_again():
+    """Otherwise you would be steering one in flight, which is a different game
+    and a worse one."""
+    board = make_board(discs=3)
+    board.set_input(1, {"flick": {"disc": 0, "angle": -1.5, "power": 0.9}})
+    board.step(1 / 40)
+    assert board.discs[0].moving()
+
+    board.cooldown[1] = 0.0
+    board.set_input(1, {"flick": {"disc": 0, "angle": 1.5, "power": 0.9}})
+    board.step(1 / 40)
+    assert board.shots[1] == 1, "a disc already rolling took a second flick"
+
+
+def test_the_cooldown_gives_the_table_a_rhythm():
+    """Without it one player empties their whole half in a fifth of a second
+    while the other is still lining one up — which is not a faster game."""
+    board = make_board(discs=4)
+    for disc_id in (0, 1, 2, 3):
+        board.set_input(1, {"flick": {"disc": disc_id, "angle": -1.5, "power": 0.7}})
+        board.step(1 / 40)
+    assert board.shots[1] == 1
+    assert physics.FLICK_COOLDOWN > 4 / 40
 
 
 def test_you_cannot_reach_over_the_wall():
-    engine, match, a, b = make_match(discs=3)
-    theirs = next(d for d in match.state["discs"] if d["owner"] == physics.TOP)
-    with pytest.raises(ActionError):
-        engine.dispatch(match, a, "flick",
-                        {"disc": theirs["id"], "angle": 1.5, "power": 0.6})
+    board = make_board(discs=3)
+    theirs = next(d for d in board.discs if d.owner == physics.TOP)
+    board.set_input(1, {"flick": {"disc": theirs.id, "angle": 1.5, "power": 0.6}})
+    board.step(1 / 40)
+    assert board.shots[1] == 0
+    assert not theirs.moving()
 
 
 def test_a_disc_of_theirs_in_your_half_is_yours_to_flick():
     """The defence the game is built on: a disc of theirs in your camp has
     scored, and sending it back over the wall un-scores it."""
-    engine, match, a, b = make_match(discs=3)
-    discs = physics.load(match.state["discs"])
-    intruder = next(d for d in discs if d.owner == physics.TOP)
+    board = make_board(discs=3)
+    intruder = next(d for d in board.discs if d.owner == physics.TOP)
     intruder.x, intruder.y = physics.W * 0.5, physics.H * 0.9
-    match.state["discs"] = physics.dump(discs)
+    assert board.snapshot()["scored"]["2"] == 1
 
-    assert physics.scored(physics.load(match.state["discs"]), physics.TOP) == 1
-    engine.dispatch(match, a, "flick", {"disc": intruder.id, "angle": -1.57, "power": 0.9})
-    assert match.state["aims"][str(a.pk)]["disc"] == intruder.id
-    assert engine.public_state(match, a)["armed"] == intruder.id
-
-
-def test_your_duos_choice_stays_hidden_until_the_round_resolves():
-    """Simultaneous means hidden. If the second player can see which disc the
-    first armed, this is just a slow turn where they get to answer it."""
-    engine, match, a, b = make_match(discs=3)
-    engine.dispatch(match, a, "flick", {"disc": 0, "angle": -1.5, "power": 0.8})
-
-    theirs = engine.public_state(match, b)
-    assert theirs["armed"] is None
-    assert theirs["locked"][str(a.pk)] is True, "but they must know a shot is waiting"
-    assert "0" not in repr(theirs.get("aims", "")), "aims must not be projected at all"
-    assert "aims" not in theirs
-    assert engine.public_state(match, a)["armed"] == 0
+    board.set_input(1, {"flick": {"disc": intruder.id, "angle": -1.57, "power": 0.9}})
+    board.step(1 / 40)
+    assert board.shots[1] == 1
+    assert intruder.moving()
 
 
-def test_a_player_with_nothing_on_their_half_does_not_hold_up_the_round():
-    """Every disc across the wall from you means you cannot act at all. Waiting
-    for a shot that is impossible would hang the game."""
-    engine, match, a, b = make_match(discs=2, layout="nu")
-    discs = physics.load(match.state["discs"])
-    for disc in discs:
-        disc.y = 140.0                      # everything up in the top half
-    match.state["discs"] = physics.dump(discs)
-
-    assert engine.public_state(match, a)["reach"] == []
-    assert engine.public_state(match, a)["owed_by"] == [b.pk]
-    engine.dispatch(match, b, "flick", {"disc": discs[0].id, "angle": 1.57, "power": 0.9})
-    assert match.state["rounds"] == 1, "the round never resolved"
-
-
-def test_a_disc_that_does_not_exist_is_refused():
-    engine, match, a, b = make_match()
-    with pytest.raises(ActionError):
-        engine.dispatch(match, a, "flick", {"disc": 999, "angle": 0, "power": 0.5})
-
-
-def test_a_nonsense_shot_is_refused_rather_than_simulated():
-    engine, match, a, b = make_match()
+def test_a_nonsense_flick_is_ignored_rather_than_simulated():
+    board = make_board(discs=3)
     for payload in (
-        {"disc": 0, "angle": float("nan"), "power": 0.5},
-        {"disc": 0, "angle": 0.0, "power": 0.0},
-        {"disc": 0, "angle": 0.0},
+        {"flick": {"disc": 999, "angle": 0, "power": 0.5}},
+        {"flick": {"disc": 0, "angle": float("nan"), "power": 0.5}},
+        {"flick": {"disc": 0, "angle": 0.0, "power": 0.0}},
+        {"flick": {"disc": 0, "angle": 0.0}},
+        {"flick": "gauche"},
+        {},
     ):
-        with pytest.raises(ActionError):
-            engine.dispatch(match, a, "flick", payload)
+        board.set_input(1, payload)
+        board.step(1 / 40)
+    assert board.shots[1] == 0
+    assert all(math.isfinite(v) for d in board.discs for v in (d.x, d.y))
 
 
-def test_getting_every_disc_across_wins_the_match():
+def test_a_stranger_cannot_flick_anything():
+    board = make_board(discs=3)
+    board.set_input(999, {"flick": {"disc": 0, "angle": -1.5, "power": 0.8}})
+    board.step(1 / 40)
+    assert board.shots == {1: 0, 2: 0}
+
+
+def test_getting_every_disc_across_wins():
     """On the bare table, deliberately. The rule under test is "all of them
-    across ends the game" — running it on a furnished board would make it a test
-    of one particular rebound instead, and it would break every time a peg
-    moved.
-
-    Only `a` shoots: every disc but theirs is parked up in the top half, so `b`
-    has nothing within reach and the round resolves on one flick. That keeps
-    this a test of the win condition rather than of `b`'s stray shot.
-    """
-    engine, match, a, b = make_match(discs=2, layout="nu")
-    discs = physics.load(match.state["discs"])
-    for disc in discs:
-        disc.y = 120.0                # everything already deep in the top camp
-    # …except one of a's, which we now nudge across: sitting in the mouth of the
-    # gap, lined up with it, with just enough power to clear the wall.
-    mine = next(d for d in discs if d.owner == physics.BOTTOM)
-    mine.x = physics.W / 2
-    mine.y = physics.WALL_Y + 60
-    match.state["discs"] = physics.dump(discs)
-
-    assert engine.public_state(match, b)["reach"] != [], "b must not be the one stuck"
-    outcome = engine.dispatch(match, b, "flick",
-                              {"disc": next(d.id for d in discs if d.owner == physics.TOP),
-                               "angle": -math.pi / 2, "power": 0.02})
-    assert match.state["rounds"] == 0, "b's shot must wait for a's"
-    outcome = engine.dispatch(match, a, "flick",
-                              {"disc": mine.id, "angle": -math.pi / 2, "power": 0.4})
-    crossed = next(d for d in physics.load(match.state["discs"]) if d.id == mine.id)
-    assert physics.camp_of(crossed) == physics.TOP
-    assert match.state["winner"] == a.pk
-    assert outcome.finished is True
-
-
-def test_both_sets_home_on_the_same_round_is_a_draw():
-    """The discs move at the same time, so there is no "who shot first" left to
-    break the tie with. Calling it for one of them would be inventing an order
-    the round does not have."""
-    engine, match, a, b = make_match(discs=1, layout="nu")
-    discs = physics.load(match.state["discs"])
-    theirs = next(d for d in discs if d.owner == physics.TOP)
-    theirs.y = physics.H * 0.9        # already home, in a's camp
-    mine = next(d for d in discs if d.owner == physics.BOTTOM)
-    mine.x, mine.y = physics.W / 2, physics.WALL_Y + 60
-    match.state["discs"] = physics.dump(discs)
-
-    # Everything is in the bottom half, so b cannot act and a's flick resolves
-    # the round on its own.
-    assert engine.public_state(match, b)["reach"] == []
-    outcome = engine.dispatch(match, a, "flick",
-                              {"disc": mine.id, "angle": -math.pi / 2, "power": 0.4})
-    assert outcome.finished is True
-    assert match.state["winner"] is None
-    assert {row["outcome"] for row in engine.results(match)} == {"draw"}
-
-
-def test_the_projection_tells_each_player_which_end_is_theirs():
-    engine, match, a, b = make_match()
-    assert engine.public_state(match, a)["you_are"] == physics.BOTTOM
-    assert engine.public_state(match, b)["you_are"] == physics.TOP
-
-
-def test_results_reward_the_winner_and_count_the_progress():
-    engine, match, a, b = make_match(discs=2)
-    discs = physics.load(match.state["discs"])
-    for disc in discs:
+    across ends the game" — on a furnished board this would be a test of one
+    particular rebound instead, and it would break every time a peg moved."""
+    board = make_board(discs=2, layout="nu")
+    for disc in board.discs:
         if disc.owner == physics.BOTTOM:
-            disc.y = 120.0
-    match.state["discs"] = physics.dump(discs)
-    match.state["winner"] = a.pk
+            disc.y = 120.0                # already deep in the top camp
+    mine = next(d for d in board.discs if d.owner == physics.BOTTOM)
+    mine.x, mine.y = physics.W / 2, physics.WALL_Y + 60
 
-    rows = {row["user_id"]: row for row in engine.results(match)}
-    assert rows[1]["outcome"] == "win"
-    assert rows[1]["detail"]["across"] == 2
-    assert rows[1]["score"] > rows[2]["score"]
+    board.set_input(1, {"flick": {"disc": mine.id, "angle": -math.pi / 2, "power": 0.4}})
+    rest(board)
+    assert physics.camp_of(mine) == physics.TOP
+    assert board.finished is True
+    assert board.winner == 1
+
+
+def test_a_disc_merely_passing_through_does_not_win_it():
+    """Winning needs your discs *stopped* across. Without that the game ends
+    mid-flight on a disc that is on its way to a cushion and straight back."""
+    board = make_board(discs=1, layout="nu")
+    mine = next(d for d in board.discs if d.owner == physics.BOTTOM)
+    mine.x, mine.y = physics.W / 2, physics.WALL_Y + 40
+    physics.launch(mine, -math.pi / 2, 1.0)          # flat out at the far wall
+
+    crossed_while_moving = False
+    for _ in range(240):
+        board.step(1 / 120)
+        if physics.camp_of(mine) == physics.TOP and mine.moving():
+            crossed_while_moving = True
+            assert not board.finished, "called it while the disc was still flying"
+    assert crossed_while_moving, "the disc never actually crossed — bad setup"
+
+
+def test_both_sets_home_on_the_same_tick_is_a_draw():
+    """Set up at the state rather than shot into it: arranging two live sets to
+    come to rest on the same tick is a test of my aim, not of the rule."""
+    board = make_board(discs=1, layout="nu")
+    for disc in board.discs:
+        disc.y = 120.0 if disc.owner == physics.BOTTOM else physics.H - 120.0
+    board.step(1 / 40)
+    assert board.finished is True
+    assert board.winner is None
+
+
+def test_the_last_disc_arriving_ends_it_there_and_then():
+    """No round to finish, no turn to hand back. The table is live, so the game
+    is over the moment the condition is true — including while your duo still has
+    a disc rolling."""
+    board = make_board(discs=1, layout="nu")
+    theirs = next(d for d in board.discs if d.owner == physics.TOP)
+    theirs.y = physics.H * 0.9                        # their last disc, home
+    mine = next(d for d in board.discs if d.owner == physics.BOTTOM)
+    physics.launch(mine, -math.pi / 2, 0.9)           # yours still in flight
+
+    board.step(1 / 40)
+    assert board.finished is True
+    assert board.winner == 2
+
+
+def test_the_clock_decides_a_game_nobody_finished():
+    board = make_board(discs=3, seconds=45)
+    board.time = 44.9
+    board.step(0.2)
+    assert board.finished is True
+    assert any(e.get("timeout") for e in board.events)
+
+
+def test_an_even_clock_finish_is_a_draw():
+    board = make_board(discs=3, seconds=45)
+    board.time = 45.0
+    board.step(0.05)
+    assert board.winner is None, "neither of you got anything across"
+
+
+def test_the_creator_keeps_the_bottom_whatever_order_the_couple_lists():
+    assert Board([7, 3], bottom=3).camps == {7: physics.TOP, 3: physics.BOTTOM}
+    assert Board([3, 7], bottom=3).camps == {3: physics.BOTTOM, 7: physics.TOP}
+
+
+def test_the_snapshot_carries_everything_the_client_draws():
+    board = make_board(discs=3, layout="atelier")
+    board.step(1 / 40)
+    snap = board.snapshot()
+    assert {"t", "left", "discs", "table", "board", "camps", "scored",
+            "shots", "cool", "per_player", "over", "winner"} <= set(snap)
+    assert snap["table"]["sand"], "the atelier has sand and the client draws it"
+
+
+def test_events_are_drained_so_they_are_never_sent_twice():
+    board = make_board(discs=3)
+    board.events.append({"t": "test"})
+    assert board.snapshot()["events"] == [{"t": "test"}]
+    assert board.snapshot()["events"] == []
+
+
+def test_a_long_scramble_does_not_send_an_unbounded_pile_of_contacts():
+    """Contacts are cheap to make and expensive to send. The client only draws a
+    spark for each, and a snapshot carrying hundreds is a snapshot nobody reads."""
+    board = make_board(discs=6, layout="atelier")
+    for _ in range(20):
+        board.events.append({"t": "peg", "x": 1, "y": 1})
+    board.step(1 / 40)
+    assert len(board.events) <= 60
