@@ -15,11 +15,21 @@ Tap it to walk your mascot; your duo sees it move. The gesture buttons stay off
 it deliberately: they belong to a page you are reading, not to one you are
 aiming on, and the chat bubble already carries the blasts.
 {% endcomment %}
-<div class="mascot-dock line-stage" data-stage aria-hidden="true">
-  <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-    <path data-line="cable" d="" fill="none" stroke="var(--blend)" stroke-width="2"
-          stroke-linecap="round" vector-effect="non-scaling-stroke"/>
-    <circle data-line="bead" r="4" fill="var(--warn)" opacity="0"/>
-  </svg>
-  <div class="mascot-layer"></div>
+<div class="mascot-dock-wrap" data-dock>
+  {% comment %}
+  Foldable, because it is fixed over the bottom-left of the page and some games
+  put a play surface there — Miroir's grid runs to the corner, and a card you
+  cannot move is a card sitting on the cells you are trying to tap. The choice
+  is remembered, so anyone who wants it gone gets it gone for good.
+  {% endcomment %}
+  <button type="button" class="mascot-dock__fold" data-dock-fold
+          aria-expanded="true" aria-label="Réduire les mascottes"></button>
+  <div class="mascot-dock line-stage" data-stage aria-hidden="true">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+      <path data-line="cable" d="" fill="none" stroke="var(--blend)" stroke-width="2"
+            stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+      <circle data-line="bead" r="4" fill="var(--warn)" opacity="0"/>
+    </svg>
+    <div class="mascot-layer"></div>
+  </div>
 </div>
