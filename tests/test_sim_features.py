@@ -441,29 +441,42 @@ def test_dying_hands_you_a_fresh_magazine():
 
 
 # --- stamina ----------------------------------------------------------------
-def test_the_throttle_runs_out_after_about_two_seconds():
+def test_the_throttle_is_a_short_sprint_not_a_cruise():
+    """Held wide open, the tank should be dry in well under two seconds."""
+    assert 1.2 <= sim.BOOST_MAX <= 1.6
+
     arena = _arena(map_name="ciel-ouvert")
     plane = arena.planes[1]
     plane.input = sim.Input(thrust=1.0)
-    assert sim.BOOST_MAX == 2.0
 
-    for _ in range(int(1.5 * 60)):
+    for _ in range(int(sim.BOOST_MAX * 0.8 * 60)):
         arena._step_plane(plane, 1 / 60)
-    assert plane.stamina > 0, "still some left at a second and a half"
+    assert plane.stamina > 0, "still some left four fifths of the way in"
 
-    for _ in range(int(1.0 * 60)):
+    for _ in range(int(sim.BOOST_MAX * 0.4 * 60) + 2):
         arena._step_plane(plane, 1 / 60)
     assert plane.stamina == 0
 
 
 def test_easing_off_fills_the_tank_back_up():
+    """Recovery is the slow half — a spent tank takes about three seconds.
+
+    Deliberately *not* scaled down alongside the shorter sprint: shrinking both
+    would leave the throttle feeling exactly as it did before.
+    """
     arena = _arena(map_name="ciel-ouvert")
     plane = arena.planes[1]
     plane.stamina = 0.0
     plane.input = sim.Input(thrust=0.0)
+
     for _ in range(60):
         arena._step_plane(plane, 1 / 60)
-    assert plane.stamina > 0.5
+    assert plane.stamina > sim.BOOST_MAX * 0.25, "a third of the way back after a second"
+    assert plane.stamina < sim.BOOST_MAX, "but nowhere near full"
+
+    for _ in range(int(2.5 * 60)):
+        arena._step_plane(plane, 1 / 60)
+    assert plane.stamina == sim.BOOST_MAX
 
 
 def test_an_empty_tank_still_flies_just_slower():

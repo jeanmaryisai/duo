@@ -83,8 +83,10 @@ qu'elle contient et est toujours bonne à prendre ; une **boîte mystère** est 
 pari, et c'est le seul endroit où se cachent les six malédictions.
 
 Deux ressources à gérer : **sept balles** puis il faut recharger, et une
-**réserve de poussée de 2 secondes** qui se vide si tu tiens les gaz et se
-remplit dès que tu lâches. Vide, tu voles encore, mais mollement.
+**réserve de poussée d'une seconde et demie** qui se vide si tu tiens les gaz.
+Elle se remplit dès que tu lâches, mais deux fois moins vite qu'elle ne se
+vide — brûler est rapide, récupérer prend près de trois secondes. Vide, tu
+voles encore, mais mollement.
 
 Commandes : **deux joysticks** sur téléphone (pouce gauche pour voler, pouce
 droit pour viser et tirer), clavier + souris sur portable. Bouton plein écran,

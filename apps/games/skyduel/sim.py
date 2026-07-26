@@ -40,10 +40,13 @@ BULLET_DAMAGE = 12.0
 MAGAZINE = 7
 RELOAD_TIME = 1.9
 
-#: The throttle is a sprint, not a cruise: two seconds of full power and it is
-#: spent, then it fills back up while you fly on the engine's own drift.
-BOOST_MAX = 2.0
-BOOST_REFILL = 0.7           # seconds of stamina regained per second at rest
+#: The throttle is a sprint, not a cruise: a second and a half of full power
+#: and it is spent, then it fills back up while you fly on the engine's drift.
+#: Burning it is the fast half, getting it back is the slow one — the tank
+#: shrank without the recovery shortening with it (still ~2.9 s from empty),
+#: which is what makes a chase a decision rather than a held button.
+BOOST_MAX = 1.5
+BOOST_REFILL = 0.52          # seconds of stamina regained per second at rest
 BOOST_FLOOR = 0.35           # thrust left once the tank is empty
 
 PLANE_RADIUS = 16.0
