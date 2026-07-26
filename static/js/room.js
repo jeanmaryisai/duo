@@ -6,6 +6,7 @@ import { Mascot } from './mascot.js';
 import { Line } from './line.js';
 import { mountChat, mountFloaters } from './chat.js';
 import { mountBlasts } from './blast.js';
+import { mountWaiting } from './waiting.js';
 
 // Resolved hexes, not var(--…): the mascot sprite engine writes pixels into a
 // canvas and cannot resolve a CSS custom property. Kept in step with duo.css.
@@ -200,6 +201,7 @@ export function bootRoom({ stageEl, chatEl, you }) {
   bus.you = you;
   mountBlasts(bus);
   mountSetupDials();
+  const waiting = mountWaiting({ bus, socket, you });
   if (chatEl) {
     mountChat({ root: chatEl, socket, bus, you, names });
     mountFloaters(bus);
@@ -248,6 +250,12 @@ export function bootRoom({ stageEl, chatEl, you }) {
   bus.on('match.error', ({ message }) => bus.emit('room.toast', { message }));
 
   socket.connect();
-  window.duo = { bus, socket, you, setTension: (t) => line?.setTension(t) };
+  window.duo = {
+    bus, socket, you,
+    setTension: (t) => line?.setTension(t),
+    // Every game reaches for this the same way: pass the sentence while you are
+    // owed an answer, pass nothing when you are not. See static/js/waiting.js.
+    waiting: (text) => waiting.set(text),
+  };
   return { bus, socket };
 }

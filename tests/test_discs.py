@@ -274,21 +274,109 @@ def test_frames_carry_every_disc_in_a_stable_order():
     assert len(played["frames"]) > 3
 
 
+# --- reach ------------------------------------------------------------------
+def test_reach_stops_at_the_wall():
+    """You may flick anything on your half, whoever owns it, and nothing beyond."""
+    discs = physics.starting_discs(3)
+    bottom = physics.reachable(discs, physics.BOTTOM)
+    top = physics.reachable(discs, physics.TOP)
+    assert {d.id for d in bottom} | {d.id for d in top} == {d.id for d in discs}
+    assert not ({d.id for d in bottom} & {d.id for d in top}), "a disc reachable by both"
+    assert all(d.y >= physics.WALL_Y for d in bottom)
+
+
+def test_a_disc_in_the_wall_is_still_reachable_by_somebody():
+    """`camp_of` may answer None — reach may not, or the round can hang."""
+    disc = physics.Disc(id=0, owner=physics.BOTTOM, x=physics.W / 2, y=physics.WALL_Y)
+    assert physics.camp_of(disc) is None
+    assert physics.side_of(disc) in (physics.BOTTOM, physics.TOP)
+    assert len(physics.reachable([disc], physics.BOTTOM)
+               + physics.reachable([disc], physics.TOP)) == 1
+
+
 # --- the engine -------------------------------------------------------------
-def test_you_cannot_flick_out_of_turn():
-    engine, match, a, b = make_match()
+def test_one_flick_arms_and_leaves_the_board_alone():
+    engine, match, a, b = make_match(discs=3)
+    before = list(match.state["discs"])
+    outcome = engine.dispatch(match, a, "flick", {"disc": 0, "angle": -1.5, "power": 0.8})
+    assert outcome.finished is False
+    assert match.state["discs"] == before, "the board moved on one shot"
+    assert match.state["rounds"] == 0
+    assert engine.public_state(match, a)["locked"] == {str(a.pk): True, str(b.pk): False}
+
+
+def test_the_board_moves_when_both_shots_are_in():
+    engine, match, a, b = make_match(discs=3)
+    before = list(match.state["discs"])
+    engine.dispatch(match, a, "flick", {"disc": 0, "angle": -1.5, "power": 0.8})
+    engine.dispatch(match, b, "flick", {"disc": 3, "angle": 1.5, "power": 0.8})
+
+    assert match.state["rounds"] == 1
+    assert match.state["discs"] != before
+    # Both impulses in one simulation is the point: two discs launched, one set
+    # of frames, so they can hit each other on the way.
+    assert len(match.state["last"]["flicks"]) == 2
+    assert match.state["last"]["order"] == [d["id"] for d in match.state["discs"]]
+    assert all(v is None for v in match.state["aims"].values()), "aims not cleared"
+
+
+def test_you_cannot_arm_two_shots_in_one_round():
+    engine, match, a, b = make_match(discs=3)
+    engine.dispatch(match, a, "flick", {"disc": 0, "angle": -1.5, "power": 0.8})
     with pytest.raises(ActionError):
-        engine.dispatch(match, b, "flick", {"disc": 0, "angle": -1.5, "power": 0.8})
+        engine.dispatch(match, a, "flick", {"disc": 1, "angle": -1.5, "power": 0.8})
 
 
-def test_you_may_flick_one_of_your_partners_discs():
-    """The defining rule of this game: their discs are fair game too."""
+def test_you_cannot_reach_over_the_wall():
     engine, match, a, b = make_match(discs=3)
     theirs = next(d for d in match.state["discs"] if d["owner"] == physics.TOP)
-    outcome = engine.dispatch(match, a, "flick",
-                              {"disc": theirs["id"], "angle": 1.5, "power": 0.6})
-    assert outcome.events[0].payload["borrowed"] is True
-    assert match.state["turn"] == b.pk
+    with pytest.raises(ActionError):
+        engine.dispatch(match, a, "flick",
+                        {"disc": theirs["id"], "angle": 1.5, "power": 0.6})
+
+
+def test_a_disc_of_theirs_in_your_half_is_yours_to_flick():
+    """The defence the game is built on: a disc of theirs in your camp has
+    scored, and sending it back over the wall un-scores it."""
+    engine, match, a, b = make_match(discs=3)
+    discs = physics.load(match.state["discs"])
+    intruder = next(d for d in discs if d.owner == physics.TOP)
+    intruder.x, intruder.y = physics.W * 0.5, physics.H * 0.9
+    match.state["discs"] = physics.dump(discs)
+
+    assert physics.scored(physics.load(match.state["discs"]), physics.TOP) == 1
+    engine.dispatch(match, a, "flick", {"disc": intruder.id, "angle": -1.57, "power": 0.9})
+    assert match.state["aims"][str(a.pk)]["disc"] == intruder.id
+    assert engine.public_state(match, a)["armed"] == intruder.id
+
+
+def test_your_duos_choice_stays_hidden_until_the_round_resolves():
+    """Simultaneous means hidden. If the second player can see which disc the
+    first armed, this is just a slow turn where they get to answer it."""
+    engine, match, a, b = make_match(discs=3)
+    engine.dispatch(match, a, "flick", {"disc": 0, "angle": -1.5, "power": 0.8})
+
+    theirs = engine.public_state(match, b)
+    assert theirs["armed"] is None
+    assert theirs["locked"][str(a.pk)] is True, "but they must know a shot is waiting"
+    assert "0" not in repr(theirs.get("aims", "")), "aims must not be projected at all"
+    assert "aims" not in theirs
+    assert engine.public_state(match, a)["armed"] == 0
+
+
+def test_a_player_with_nothing_on_their_half_does_not_hold_up_the_round():
+    """Every disc across the wall from you means you cannot act at all. Waiting
+    for a shot that is impossible would hang the game."""
+    engine, match, a, b = make_match(discs=2, layout="nu")
+    discs = physics.load(match.state["discs"])
+    for disc in discs:
+        disc.y = 140.0                      # everything up in the top half
+    match.state["discs"] = physics.dump(discs)
+
+    assert engine.public_state(match, a)["reach"] == []
+    assert engine.public_state(match, a)["owed_by"] == [b.pk]
+    engine.dispatch(match, b, "flick", {"disc": discs[0].id, "angle": 1.57, "power": 0.9})
+    assert match.state["rounds"] == 1, "the round never resolved"
 
 
 def test_a_disc_that_does_not_exist_is_refused():
@@ -312,23 +400,56 @@ def test_getting_every_disc_across_wins_the_match():
     """On the bare table, deliberately. The rule under test is "all of them
     across ends the game" — running it on a furnished board would make it a test
     of one particular rebound instead, and it would break every time a peg
-    moved."""
+    moved.
+
+    Only `a` shoots: every disc but theirs is parked up in the top half, so `b`
+    has nothing within reach and the round resolves on one flick. That keeps
+    this a test of the win condition rather than of `b`'s stray shot.
+    """
     engine, match, a, b = make_match(discs=2, layout="nu")
     discs = physics.load(match.state["discs"])
     for disc in discs:
-        if disc.owner == physics.BOTTOM:
-            disc.y = 120.0            # already deep in the top camp
-    # …except one, which we now nudge across: sitting in the mouth of the gap,
-    # lined up with it, with just enough power to clear the wall.
-    discs[0].x = physics.W / 2
-    discs[0].y = physics.WALL_Y + 60
+        disc.y = 120.0                # everything already deep in the top camp
+    # …except one of a's, which we now nudge across: sitting in the mouth of the
+    # gap, lined up with it, with just enough power to clear the wall.
+    mine = next(d for d in discs if d.owner == physics.BOTTOM)
+    mine.x = physics.W / 2
+    mine.y = physics.WALL_Y + 60
     match.state["discs"] = physics.dump(discs)
 
+    assert engine.public_state(match, b)["reach"] != [], "b must not be the one stuck"
+    outcome = engine.dispatch(match, b, "flick",
+                              {"disc": next(d.id for d in discs if d.owner == physics.TOP),
+                               "angle": -math.pi / 2, "power": 0.02})
+    assert match.state["rounds"] == 0, "b's shot must wait for a's"
     outcome = engine.dispatch(match, a, "flick",
-                              {"disc": discs[0].id, "angle": -math.pi / 2, "power": 0.4})
-    assert physics.camp_of(physics.load(match.state["discs"])[0]) == physics.TOP
+                              {"disc": mine.id, "angle": -math.pi / 2, "power": 0.4})
+    crossed = next(d for d in physics.load(match.state["discs"]) if d.id == mine.id)
+    assert physics.camp_of(crossed) == physics.TOP
     assert match.state["winner"] == a.pk
     assert outcome.finished is True
+
+
+def test_both_sets_home_on_the_same_round_is_a_draw():
+    """The discs move at the same time, so there is no "who shot first" left to
+    break the tie with. Calling it for one of them would be inventing an order
+    the round does not have."""
+    engine, match, a, b = make_match(discs=1, layout="nu")
+    discs = physics.load(match.state["discs"])
+    theirs = next(d for d in discs if d.owner == physics.TOP)
+    theirs.y = physics.H * 0.9        # already home, in a's camp
+    mine = next(d for d in discs if d.owner == physics.BOTTOM)
+    mine.x, mine.y = physics.W / 2, physics.WALL_Y + 60
+    match.state["discs"] = physics.dump(discs)
+
+    # Everything is in the bottom half, so b cannot act and a's flick resolves
+    # the round on its own.
+    assert engine.public_state(match, b)["reach"] == []
+    outcome = engine.dispatch(match, a, "flick",
+                              {"disc": mine.id, "angle": -math.pi / 2, "power": 0.4})
+    assert outcome.finished is True
+    assert match.state["winner"] is None
+    assert {row["outcome"] for row in engine.results(match)} == {"draw"}
 
 
 def test_the_projection_tells_each_player_which_end_is_theirs():

@@ -25,6 +25,19 @@
   {% endif %}
 
   {% comment %}
+  The single "you sent something, your duo hasn't answered" bar. Every game used
+  to have its own sentence for this in its own corner — and several had none, so
+  sending a code and getting a blank screen back was indistinguishable from the
+  app having dropped it. One bar, one place, on every page. Driven from
+  static/js/waiting.js through window.duo.waiting().
+  {% endcomment %}
+  <div class="shell waitbar" data-waiting hidden>
+    <span class="waitbar__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+    <strong data-waiting-text></strong>
+    <span class="dim" data-waiting-meta></span>
+  </div>
+
+  {% comment %}
   Leaving a game is a forfeit that erases it, so it is a deliberate button on
   the page rather than something that happens when you wander off.
   {% endcomment %}

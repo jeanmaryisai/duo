@@ -5,9 +5,11 @@ camp is your half; you win by getting **every one of your discs** into the other
 half. The gap is the only way through, and it is narrow, so almost every shot is
 a bank off a peg or a cushion.
 
-Like the free throw, a turn is one impulse: the server plays the whole shot out
-and hands both browsers the same frames. Nothing is simulated in a browser, so
-the two boards can never drift apart.
+Like the free throw, a round is one impulse per player: the server plays the
+whole thing out and hands both browsers the same frames. Nothing is simulated in
+a browser, so the two boards can never drift apart. Both impulses go into the
+*same* simulation — see `apps.games.discs.engine` — so the two discs can meet in
+mid-table, which is the one shot neither player could have set up alone.
 """
 from __future__ import annotations
 
@@ -266,6 +268,29 @@ def camp_of(disc: Disc) -> str | None:
 
 def enemy_camp(owner: str) -> str:
     return TOP if owner == BOTTOM else BOTTOM
+
+
+def side_of(disc: Disc) -> str:
+    """Which half of the table a disc is *sitting on* — reach, not scoring.
+
+    Deliberately not `camp_of`: that one answers `None` for a disc straddling
+    the wall, because a half-way disc must not score. Reach has to answer for
+    every disc on the board, since a disc nobody is allowed to touch is a disc
+    that can hang the game. So this splits on the centre and always commits.
+    """
+    return BOTTOM if disc.y >= WALL_Y else TOP
+
+
+def reachable(discs, camp: str) -> list[Disc]:
+    """The discs a player in `camp` may flick: the ones on their own half.
+
+    You cannot reach over the wall. What is within reach is your own discs that
+    have not crossed yet — and any of theirs that have landed in your half,
+    which is the defensive move the game is built on: a disc of theirs sitting
+    in your half is a disc that has scored, and knocking it back over the wall
+    un-scores it.
+    """
+    return [d for d in discs if side_of(d) == camp]
 
 
 def scored(discs, owner: str) -> int:

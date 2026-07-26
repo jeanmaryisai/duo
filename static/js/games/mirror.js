@@ -220,6 +220,15 @@ export function mountMirror({ root, bus, socket, bootstrap }) {
       els.scores.innerHTML = scoreCard(other, { title: 'Ta copie' })
         + scoreCard(lane, { title: 'La copie de ton duo' });
     }
+
+    // The shared pending bar: the two moments you have handed something over and
+    // cannot do anything until it comes back.
+    window.duo?.waiting(
+      state.status === 'finished' ? null
+        : (locked && !bothLocked ? 'Ton motif est verrouillé — il manque le sien'
+          : (handedIn && !lane.submitted ? 'Ta copie est rendue — ton duo refait encore le tien'
+            : null)),
+    );
   }
 
   bus.on('match.state', (state) => { if (state.id === current.id) render(state); });

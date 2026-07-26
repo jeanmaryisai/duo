@@ -1,8 +1,10 @@
 /* Disques — a sling, a wall with a gap, and a replay.
 
-   Pick a disc (yours or theirs), drag *backwards* from it like a slingshot and
-   let go. The server plays the whole rebound out and sends the frames back;
-   this file replays them.
+   Pick a disc **on your half of the table** — yours, or one of theirs that has
+   landed there — drag *backwards* from it like a slingshot and let go. That arms
+   your shot; the board does not move until your duo has armed theirs too, and
+   then both discs fly in the same simulation. The server plays the whole rebound
+   out and sends the frames back; this file replays them.
 
    The board is always drawn with **your** camp at the bottom. Both of you are
    holding a phone the same way up, so the alternative would be one of you
@@ -92,8 +94,13 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
   new ResizeObserver(resize).observe(canvas);
   resize();
 
-  const myTurn = () => current.state.turn === current.you
-    && current.status !== 'finished' && !replay;
+  //: True while your own shot is still yours to choose. There is no turn: what
+  //: stops you aiming is having already armed one, the replay running, or having
+  //: nothing left on your half of the table.
+  const armed = () => Boolean(current.state.locked?.[String(current.you)]);
+  const reach = () => current.state.reach || [];
+  const canAim = () => !armed() && reach().length > 0
+    && !current.state.over && current.status !== 'finished' && !replay;
   // If you are the top player the board is flipped for you, so a drag "down"
   // on your screen is a drag "up" in world coordinates.
   const flipped = () => current.state.you_are === 'top';
@@ -111,16 +118,21 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
 
   const discById = (id) => current.state.discs.find((d) => d.id === id);
 
-  /** The nearest disc within a thumb's reach, not the one exactly under the
-   *  pointer: the table can render small, and a 19-unit disc is then a target
-   *  a few pixels across. */
+  /** The nearest *reachable* disc within a thumb's reach, not the one exactly
+   *  under the pointer: the table can render small, and a 19-unit disc is then a
+   *  target a few pixels across.
+   *
+   *  Filtered by `reach` rather than picked first and refused later: offering a
+   *  sling on a disc the server will reject teaches the wrong rule. */
   function discAt(point) {
-    const reach = geom.disc_r * 2.4;
+    const grab = geom.disc_r * 2.4;
+    const mine = new Set(reach());
     let best = null;
     let bestDist = Infinity;
     current.state.discs.forEach((d) => {
+      if (!mine.has(d.id)) return;
       const dist = Math.hypot(d.x - point.x, d.y - point.y);
-      if (dist < bestDist && dist <= reach) { best = d; bestDist = dist; }
+      if (dist < bestDist && dist <= grab) { best = d; bestDist = dist; }
     });
     return best;
   }
@@ -128,7 +140,7 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
   /* --- the sling -------------------------------------------------------- */
   canvas.style.touchAction = 'none';
   canvas.addEventListener('pointerdown', (event) => {
-    if (!myTurn()) return;
+    if (!canAim()) return;
     const point = toWorld(event);
     const disc = discAt(point);
     // Press on a disc to pick it up; press anywhere else to keep pulling the
@@ -218,13 +230,31 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
       g.fillRect(p, p, geom.w - p * 2, geom.h - p * 2);
     }
 
-    // Your camp, tinted. "Which half am I trying to reach" should never be a
-    // question you have to stop and answer. Starts *below* the wall, not at the
-    // exact midpoint: a tint edge under the wall reads as a second seam.
+    // Your camp, marked. Which half is yours matters more than it used to —
+    // it is now exactly the set of discs you are allowed to touch — so it gets
+    // a frame in your ink rather than only a wash.
+    //
+    // The wash itself is deliberately faint: at 6% raspberry the felt on your
+    // half came out visibly *brown* against the green on theirs (measured
+    // rgb(34,42,31) against rgb(20,40,26)), which read as two different tables
+    // rather than two ends of one. The frame carries the meaning; the wash only
+    // has to whisper it. Starts *below* the wall, not at the exact midpoint: a
+    // tint edge under the wall reads as a second seam.
     const mine = current.state.you_are;
+    const ink = INK[mine] || INK.bottom;
     const wallBottom = geom.wall_y + geom.wall_h / 2;
-    g.fillStyle = `${INK[mine] || INK.bottom}10`;
+    g.fillStyle = `${ink}07`;
     g.fillRect(0, snap(wallBottom), geom.w, geom.h - wallBottom);
+    // A dashed rule just inside the rails, round the three sides of your half.
+    g.fillStyle = `${ink}66`;
+    const pad = geom.edge + PX * 3;
+    for (let x = pad; x < geom.w - pad; x += PX * 4) {
+      g.fillRect(snap(x), snap(geom.h - pad), PX * 2, PX);
+    }
+    for (let y = wallBottom + PX * 4; y < geom.h - pad; y += PX * 4) {
+      g.fillRect(snap(pad), snap(y), PX, PX * 2);
+      g.fillRect(snap(geom.w - pad), snap(y), PX, PX * 2);
+    }
 
     // Chalk: a baulk line across each camp and a ring around the opening, the
     // way a real table is marked.
@@ -328,19 +358,28 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
   }
 
   /* --- moving parts ----------------------------------------------------- */
-  function drawDisc(x, y, owner, highlighted) {
+  /** `chosen` rings the disc; `out` recesses one you cannot reach.
+   *
+   *  Out-of-reach discs are dimmed rather than hidden: where your duo's discs
+   *  sit is the whole read on the game. 0.62 is deliberate — enough that the
+   *  wall feels like a wall, not enough to make their half guesswork. */
+  function drawDisc(x, y, owner, { chosen = false, out = false, locked = false } = {}) {
     const p = view(x, y);
     const r = geom.disc_r;
     const ink = INK[owner] || INK.bottom;
+    if (out) ctx.globalAlpha = 0.62;
     pixelDisc(ctx, p.x + PX, p.y + PX * 1.4, r, C.shadow);
     bevelDisc(ctx, p.x, p.y, r, ink, '#ffffff55', 'rgba(8,14,10,.55)');
     // A ring pressed into the face, so a spinning disc still reads as a disc.
     pixelDisc(ctx, p.x, p.y, r * 0.34, 'rgba(10,18,13,.35)');
     pixelDisc(ctx, p.x, p.y, r * 0.2, ink);
-    if (highlighted) {
-      ctx.strokeStyle = C.paper;
+    ctx.globalAlpha = 1;
+    if (chosen || locked) {
+      // Solid brass once the shot is armed, dashed paper while you are still
+      // choosing: armed is a commitment and should not look like a hover.
+      ctx.strokeStyle = locked ? C.brass : C.paper;
       ctx.lineWidth = PX;
-      ctx.setLineDash([PX * 2, PX * 2]);
+      ctx.setLineDash(locked ? [] : [PX * 2, PX * 2]);
       ctx.strokeRect(snap(p.x - r) - PX, snap(p.y - r) - PX,
                      snap(r * 2) + 2 * PX, snap(r * 2) + 2 * PX);
       ctx.setLineDash([]);
@@ -434,14 +473,23 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
     if (replay) {
       replayAt = Math.floor((now - replayStart) / FRAME_MS);
       const row = replay.frames[Math.min(replayAt, replay.frames.length - 1)];
+      // Both launched discs are ringed: two of them are moving on their own
+      // account and following your own through the traffic is the point.
+      const flicked = new Set((replay.flicks || []).map((f) => f.disc));
       replay.order.forEach((id, index) => {
         const owner = replay.owners[id];
-        drawDisc(row[index * 2], row[index * 2 + 1], owner, id === replay.disc);
+        drawDisc(row[index * 2], row[index * 2 + 1], owner, { chosen: flicked.has(id) });
       });
       if (replayAt >= replay.frames.length + 6) replay = null;
     } else {
+      const mine = new Set(reach());
+      const lockedDisc = current.state.armed;
       current.state.discs.forEach((disc) => {
-        drawDisc(disc.x, disc.y, disc.owner, disc.id === selected);
+        drawDisc(disc.x, disc.y, disc.owner, {
+          chosen: disc.id === selected,
+          locked: disc.id === lockedDisc,
+          out: !mine.has(disc.id),
+        });
       });
       if (sling.dragging) drawSling();
     }
@@ -453,36 +501,56 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
 
   /* --- state ------------------------------------------------------------ */
   function render(state) {
-    const previousShots = current.state.shots;
+    const previousRounds = current.state.rounds;
     current = state;
     geom = state.state.board;
 
-    const finished = state.status === 'finished';
-    els.turn.textContent = finished
-      ? (state.state.winner === state.you ? 'Tu gagnes ✦' : 'Ton duo gagne')
-      : (myTurn() ? 'À toi de tirer' : 'À ton duo');
-    els.turn.className = `turn ${myTurn() ? 'turn--yours' : 'turn--theirs'}`;
-    window.duo?.setTension(myTurn());
+    const st = state.state;
+    const finished = state.status === 'finished' || st.over;
+    const locked = st.locked || {};
+    const theirId = Object.keys(locked).find((id) => id !== String(state.you));
+    const theirsArmed = Boolean(locked[theirId]);
+    const stuck = reach().length === 0;
 
-    const per = state.state.per_player;
-    els.score.innerHTML = Object.entries(state.state.scored).map(([uid, across]) => {
-      const camp = state.state.camps[uid];
+    els.turn.textContent = finished
+      ? (st.winner === state.you ? 'Tu gagnes ✦'
+        : (st.winner == null ? 'Égalité' : 'Ton duo gagne'))
+      : (armed() ? 'Tir armé' : (stuck ? 'Rien à ta portée' : 'À toi de viser'));
+    els.turn.className = `turn ${canAim() ? 'turn--yours' : 'turn--theirs'}`;
+    window.duo?.setTension(canAim());
+
+    const per = st.per_player;
+    els.score.innerHTML = Object.entries(st.scored).map(([uid, across]) => {
+      const camp = st.camps[uid];
       const mine = uid === String(state.you);
+      // The bottom line does double duty: with a shot armed it is *the* waiting
+      // indicator for this game, and it says it on both sides at once.
       return `<div class="score-side" style="--who:${INK[camp]}">
         <span class="eyebrow" style="margin:0">${mine ? 'Toi' : 'Ton duo'}</span>
         <strong>${across} / ${per}</strong>
-        <span class="muted mono">disques passés</span>
+        <span class="muted mono">${!finished && locked[uid] ? '◉ tir armé' : 'disques passés'}</span>
       </div>`;
     }).join('');
 
-    els.hint.textContent = myTurn()
-      ? 'Choisis un disque — le tien ou le sien — tire vers l\'arrière, puis lâche.'
-      : (finished ? '' : 'Regarde son coup.');
+    els.hint.textContent = finished ? ''
+      : armed()
+        ? (theirsArmed ? 'Les deux tirs partent…' : "En attente du tir de ton duo.")
+        : stuck
+          ? "Tout est de l'autre côté du mur — attends qu'un disque revienne."
+          : (theirsArmed
+            ? 'Son tir est armé, tu ne sais pas lequel. À toi.'
+            : 'Choisis un disque de ton côté, tire vers l\'arrière, puis lâche.');
 
-    // A new shot: replay it. Owners are needed by id because the frame rows are
+    // The shared pending bar: your shot is armed and the board is waiting on
+    // theirs. This is the one state in the game where nothing you do matters.
+    window.duo?.waiting(
+      !finished && armed() && !theirsArmed ? 'Ton tir est armé — il manque le sien' : null,
+    );
+
+    // A new round: replay it. Owners are needed by id because the frame rows are
     // just coordinates.
-    const last = state.state.last;
-    if (last && state.state.shots !== previousShots) {
+    const last = st.last;
+    if (last && st.rounds !== previousRounds) {
       const owners = {};
       state.state.discs.forEach((d) => { owners[d.id] = d.owner; });
       replay = { ...last, owners };
@@ -495,7 +563,11 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
         .map((e) => ({ x: e.x, y: e.y, kind: e.t, f: e.f || 0 }))
         .sort((a, b) => a.f - b.f);
     }
-    banner = finished ? (state.state.winner === state.you ? 'GAGNÉ' : 'PERDU') : '';
+    // Both sets can come home on the same round now that the discs move at the
+    // same time, so there is a third outcome to name.
+    banner = finished
+      ? (st.winner === state.you ? 'GAGNÉ' : (st.winner == null ? 'ÉGALITÉ' : 'PERDU'))
+      : '';
   }
 
   bus.on('match.state', (state) => { if (state.id === current.id) render(state); });

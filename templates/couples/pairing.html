@@ -214,16 +214,24 @@
     /* --- waiting for your duo --------------------------------------------
        The page says it will open by itself when they arrive, so it has to. A
        bare socket rather than the whole room shell: all this needs is to notice
-       somebody joined the couple group and reload. */
+       somebody joined the couple group and reload.
+
+       `presence.join` is broadcast to the *whole* couple group including the
+       sender, so the arrival has to be checked against who you are. Reloading on
+       any join at all meant this page reloaded on its own connection, connected
+       again, and reloaded again — an endless flicker on the one screen a new
+       player sits and waits on. */
     {% if couple and not couple.is_complete %}
     (() => {
+      const me = {{ user.pk }};
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       const ws = new WebSocket(`${proto}://${location.host}/ws/room/`);
       ws.addEventListener('message', (event) => {
         let frame;
         try { frame = JSON.parse(event.data); } catch { return; }
         const complete = frame.type === 'room.ready' && frame.payload?.complete;
-        if (complete || frame.type === 'presence.join') window.location.reload();
+        const arrived = frame.type === 'presence.join' && frame.payload?.user !== me;
+        if (complete || arrived) window.location.reload();
       });
     })();
     {% endif %}

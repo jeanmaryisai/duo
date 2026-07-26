@@ -638,17 +638,25 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
     window.duo?.setTension(state.state.turn === state.you);
 
     const metres = Math.round((next.distance / 87) * 10) / 10;
+    // The round is the unit, not the shot: the conditions belong to it, and
+    // saying so is what makes "you both get the same ball" visible rather than
+    // something the player has to take on faith.
     els.conditions.textContent = state.status === 'finished'
       ? ''
-      : `${metres} m` + (next.tunnels.length
+      : `Manche ${state.state.round}/${state.state.rounds} · ${metres} m` + (next.tunnels.length
         ? ` · ${next.tunnels.length} couloir${next.tunnels.length > 1 ? 's' : ''} d'air`
         : ' · air calme');
 
     els.board.innerHTML = scoreboard(state);
     if (!busy()) {
-      els.hint.textContent = state.state.turn === state.you && state.status !== 'finished'
-        ? 'Glisse depuis le ballon vers le haut et vers l\'avant, puis lâche.'
-        : 'Regarde son tir.';
+      const opens = state.state.opens_round;
+      els.hint.textContent = state.status === 'finished'
+        ? ''
+        : state.state.turn === state.you
+          ? 'Glisse depuis le ballon vers le haut et vers l\'avant, puis lâche.'
+            + (opens ? ' Ton duo aura exactement le même tir.' : ' Même air que son tir.')
+          : (opens ? 'Regarde son tir — tu auras exactement le même.'
+                   : 'Ton duo tire dans le même air que toi.');
     }
     paintReadout();
 

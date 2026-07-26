@@ -44,6 +44,14 @@
       <div class="case-row case-row--input" data-pb="judge-marks"></div>
       <div class="row">
         <button type="button" class="btn-one" data-pb="judge-send">Envoyer la correction</button>
+        {% comment %}
+        Marking a solved code case by case is eight taps (each case cycles
+        vide → jaune → verte), which is a lot of work to say the one thing that
+        happens in every game: they got it. This is that in one tap — armed on
+        the first press, sent on the second, because it ends the round and a
+        misplaced thumb should not be able to.
+        {% endcomment %}
+        <button type="button" class="btn-blend" data-pb="judge-all">Tout bon — c'est percé</button>
       </div>
     </div>
 

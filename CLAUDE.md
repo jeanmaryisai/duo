@@ -1,7 +1,7 @@
 # duo — working notes for Claude
 
 Two-player web app for one couple: a chat with animated pixel mascots, plus
-eight games. **No accounts, no login, no admin** — you open the site, you are a
+nine games. **No accounts, no login, no admin** — you open the site, you are a
 player, you create a room, your partner enters the code.
 
 `README.md` is the full description and structure (in French, because the app
@@ -77,18 +77,35 @@ judging step — because there is nothing left to audit.
    get is a dial, so dodging "the columns for four" is not enough), and nothing
    narrows the one opening. Furniture may make a shot *harder*; a board where
    some disc has no route across is not hard, it is unwinnable.
-9. **All custom JS animation must gate on `prefers-reduced-motion`.** The line
+9. **Simultaneous means hidden.** `discs` resolves a round only once both
+   players have armed a flick, and until it resolves `public_state` sends
+   `locked` (*whether* each of you has committed) and never *what* — the disc a
+   player picked comes back only to that player, as `armed`. A simultaneous
+   round where the second player can see the first one's choice is a turn-based
+   round wearing a costume. The same projection also has to keep the round
+   *resolvable*: a player with nothing on their half of the table owes no flick
+   (`_owed_by`), or the round hangs waiting for a move that cannot be made.
+10. **A shot that ends a game gets two presses.** `pinbreak`'s "tout bon" marks
+   every case exact and closes the round, and `undo` cannot reach a solved lane
+   — so it is armed by the first press and sent by the second (`.is-armed` in
+   duo.css). Any one-tap control that is irreversible gets the same treatment.
+11. **Realtime physics runs in fixed substeps, not on the harness tick.** The
+   loop hands a sim ~1/40 s at a time; at `shootout`'s ball speeds that is 22 cm
+   of travel against a 2.5 cm rim, so a whole tick integrated in one go puts
+   shots *through* the metal. `court.py` subdivides to 1/240 s internally. The
+   disc board does the same at 1/120 s against the middle wall.
+12. **All custom JS animation must gate on `prefers-reduced-motion`.** The line
    (`static/js/line.js`) and mascots (`static/js/mascot.js`) drive motion by
    direct style mutation inside a `requestAnimationFrame` loop, which a CSS
    `@media (prefers-reduced-motion)` block cannot touch — the JS has to check
    it itself (shared helper in `static/js/bus.js`).
-10. **"The line" is the primary ambient-motion device.** Everything else should
+13. **"The line" is the primary ambient-motion device.** Everything else should
    move because a player did something. The mascot's idle blink is a
    deliberate, reduced-motion-gated exception.
-11. **Nothing reaches another couple's data.** `get_active_couple(user)` /
+14. **Nothing reaches another couple's data.** `get_active_couple(user)` /
    `require_membership` derive the couple from the session player server-side,
    never from client-supplied IDs.
-12. **Two inks mean "whose", never "how good".** Raspberry and leaf identify
+15. **Two inks mean "whose", never "how good".** Raspberry and leaf identify
     the two players everywhere in the app. Game feedback uses shades of its own
     — the `.case` strip's green is deliberately *not* `--ink-two` — so the
     colour system keeps carrying one meaning.
@@ -106,10 +123,34 @@ apps/games/core      registry, engine contract, Match/MatchEvent/MatchScore,
                      sim harness: tick loop, fan-out, settle)
 apps/games/*         one app per game, self-registering
 static/js            bus, socket, mascot, line, chat, blast, joystick, pixelpad,
-                     and one module per game under games/
+                     waiting (the one pending bar), and one module per game
+                     under games/
 ```
 
-The eight games, in room order:
+## The pending bar
+
+One bar, under the top bar, on every page: `templates/base.html` renders it,
+`static/js/waiting.js` drives it, and a game reaches it through
+`window.duo.waiting(text)` — a sentence while you are owed an answer, nothing
+when you are not. It exists because every game had its own wording for this in
+its own corner and several had none, so sending a code and getting a blank
+screen back was indistinguishable from the app having dropped it.
+
+Two rules about what goes on it. It is for **things you sent that your duo has
+to answer** — a locked secret, a proposed code, an armed flick, a request for
+machine assist — and never for "it is their turn to think", which the turn pill
+already says. And it counts: a pending state with no clock reads as frozen after
+about five seconds.
+
+It also reports whether the partner has the page open at all, which needs one
+piece of protocol: `presence.join` is broadcast to the whole couple group
+*including the sender*, and nothing on the server tracks who is connected — so
+whoever connects second never hears about the first. The incumbent answers with
+`presence.here` (once, guarded, or they announce at each other forever). Anything
+else acting on `presence.join` must check who arrived: the pairing page did not,
+and reloaded on its own connection in a loop.
+
+The nine games, in room order:
 
 | App | Name | Kind |
 |---|---|---|
@@ -119,33 +160,43 @@ The eight games, in room order:
 | `mirror` | Miroir | turn-based, pixel grids |
 | `defuse` | Désamorçage | turn-based, **co-operative**, wall-clock fuse |
 | `freethrow` | Lancer franc | turn-based, deterministic shot physics |
-| `discs` | Disques | turn-based, deterministic board physics |
+| `shootout` | Concours de tirs | realtime (`/ws/shootout/`), 3-D, free-fire |
+| `discs` | Disques | **simultaneous**, deterministic board physics |
 | `racer` | Course | realtime (`/ws/race/`) |
 
-## Two shapes of game
+## Three shapes of game
 
-Everything here is one of two patterns. Pick the one that fits before writing
-anything.
+Everything here is one of three patterns. Pick the one that fits before writing
+anything — it decides the whole file layout, and it is not cheap to change
+later.
 
-**Deterministic shot** (`freethrow`, `discs`). A turn is one impulse. The
-server simulates the whole thing in a pure-Python module, stores the resulting
+**Deterministic shot** (`freethrow`). A turn is one impulse. The server
+simulates the whole thing in a pure-Python module, stores the resulting
 positions in `Match.state` and the frames in `state["last"]`, and both browsers
 replay the same frames. No socket of its own, nothing to desynchronise, nothing
 a client can fake. Prefer this whenever a turn is a single physical action.
 
-**Live simulation** (`skyduel`, `racer`). The truth is a loop on the server.
-The game supplies a Django-free sim exposing `finished`, `step(dt)`,
+**Simultaneous round** (`discs`). The same physics, but *both* impulses go into
+one simulation: each player arms a move, the round resolves when the last one
+lands, and the frames go to both. Still no socket of its own. Two things this
+shape always owes you, both spelled out in invariants #9: the other player's
+choice stays out of `public_state` until it resolves, and a player who *cannot*
+move must not be waited for.
+
+**Live simulation** (`skyduel`, `racer`, `shootout`). The truth is a loop on the
+server. The game supplies a Django-free sim exposing `finished`, `step(dt)`,
 `snapshot()` and `set_input(pid, payload)`, plus a `SimConsumer` subclass with
 `sim_kwargs()` and `score_from()`. Everything else — the 40 Hz loop, 20 Hz
-snapshots, the pause when a partner drops, the settle — is inherited.
+snapshots, the pause when a partner drops, the settle — is inherited. Physics
+inside `step()` subdivides its own timestep (invariant #11).
 
-## Adding a ninth game
+## Adding a tenth game
 
 1. `apps/games/yourgame/` with an `AppConfig.ready()` that registers a
    `GameSpec` (copy any existing game's `apps.py`).
-2. Rules in a Django-free module (`sim.py` / `shot.py` / `board.py` / `bomb.py`)
-   so they can be tested as plain Python, and an engine subclassing
-   `BaseEngine` with `@action("…")` methods.
+2. Rules in a Django-free module (`sim.py` / `shot.py` / `board.py` / `bomb.py`
+   / `court.py`) so they can be tested as plain Python, and an engine
+   subclassing `BaseEngine` with `@action("…")` methods.
 3. Modes are **data** (`modes.py`), never branches in the engine. A knob the
    players should be able to turn themselves is a `GameOption`, not four more
    modes — see `pinbreak`'s word length and `mirror`'s whole canvas.

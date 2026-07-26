@@ -116,3 +116,41 @@ async def test_incomplete_couple_can_still_open_the_room():
     assert ready["payload"]["invite_code"] == couple.invite_code
 
     await comm.disconnect()
+
+
+async def test_your_own_arrival_comes_back_to_you():
+    """`presence.join` is broadcast to the whole couple group, sender included.
+
+    That is not a bug, but anything acting on it has to check *who* arrived. The
+    pairing page did not, so it reloaded on its own connection, reconnected, and
+    reloaded again — an endless flicker on the one screen a new player sits and
+    waits on. Pinned here because the loop is invisible in any single-client test
+    and only shows up as a page that will not sit still.
+    """
+    from tests.support import acreate_solo_couple
+
+    couple, a = await acreate_solo_couple()
+    comm = room_communicator(a)
+    await connect(comm)
+
+    joined = await recv_until(comm, "presence.join")
+    assert joined["payload"]["user"] == a.pk, "the sender hears their own arrival"
+
+    await comm.disconnect()
+
+
+async def test_an_incumbent_can_announce_itself_to_a_late_arrival():
+    """Nothing on the server tracks who is connected, so whoever connects second
+    misses the first one's arrival entirely. `presence.here` is how the incumbent
+    answers — without it the waiting bar can never say "they are not here",
+    because it can never learn that they are."""
+    couple, a, b = await acreate_complete_couple()
+    comm_a, comm_b = await _two_rooms(a, b)
+
+    await comm_a.send_json_to({"type": "presence.here", "payload": {}})
+
+    frame = await recv_until(comm_b, "presence.join")
+    assert frame["payload"]["user"] == a.pk
+
+    await comm_a.disconnect()
+    await comm_b.disconnect()

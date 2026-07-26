@@ -151,24 +151,24 @@ def test_a_swish_needs_clean_net():
 
 def test_conditions_are_reproducible_and_shared():
     """Both browsers and any replay must agree on where the air was."""
-    a = physics.conditions_for(seed=42, index=3, tunnels=2)
-    b = physics.conditions_for(seed=42, index=3, tunnels=2)
+    a = physics.conditions_for(seed=42, round_index=3, tunnels=2)
+    b = physics.conditions_for(seed=42, round_index=3, tunnels=2)
     assert a.distance == b.distance
     assert [t.as_dict() for t in a.tunnels] == [t.as_dict() for t in b.tunnels]
 
-    other = physics.conditions_for(seed=42, index=4, tunnels=2)
+    other = physics.conditions_for(seed=42, round_index=4, tunnels=2)
     assert [t.as_dict() for t in other.tunnels] != [t.as_dict() for t in a.tunnels]
 
 
 def test_the_number_of_tunnels_is_the_number_asked_for():
     for count in (0, 1, 2, 3):
-        assert len(physics.conditions_for(seed=3, index=0, tunnels=count).tunnels) == count
+        assert len(physics.conditions_for(seed=3, round_index=0, tunnels=count).tunnels) == count
 
 
 def test_tunnels_sit_in_the_air_not_on_the_floor():
     """A band across the floor would be scenery: the ball is already down."""
     for index in range(30):
-        for tunnel in physics.conditions_for(seed=9, index=index, tunnels=3).tunnels:
+        for tunnel in physics.conditions_for(seed=9, round_index=index, tunnels=3).tunnels:
             assert tunnel.y + tunnel.h / 2 < physics.FLOOR_Y
             assert tunnel.y - tunnel.h / 2 > 0
 
@@ -176,19 +176,25 @@ def test_tunnels_sit_in_the_air_not_on_the_floor():
 def test_a_court_with_air_is_still_scorable():
     """Two tunnels must make a shot harder, never impossible."""
     for index in range(6):
-        conditions = physics.conditions_for(seed=5, index=index, tunnels=2,
+        conditions = physics.conditions_for(seed=5, round_index=index, tunnels=2,
                                             distances=physics.DISTANCES)
         assert find_make(conditions.distance, conditions) is not None, \
             f"shot {index} cannot be scored at all"
 
 
-def test_the_hoop_walks_back_in_pairs_so_both_shoot_the_same_distance():
+def test_the_hoop_walks_back_one_step_a_round_then_stops():
+    """One step per round, and it never walks off the end of the list.
+
+    That both partners get the same distance is no longer this function's job to
+    remember — it takes a round, so it cannot tell them apart. The engine test
+    `test_the_air_holds_still_until_both_have_shot` is what guards the pairing.
+    """
     distances = [
-        physics.conditions_for(seed=1, index=i, distances=physics.DISTANCES).distance
+        physics.conditions_for(seed=1, round_index=i, distances=physics.DISTANCES).distance
         for i in range(8)
     ]
-    assert distances[0] == distances[1]
-    assert distances[2] == distances[3] > distances[0]
+    assert distances[:4] == list(physics.DISTANCES)
+    assert distances[4:] == [physics.DISTANCES[-1]] * 4
 
 
 # --- the engine -------------------------------------------------------------
@@ -232,6 +238,36 @@ def test_the_trajectory_stays_out_of_the_permanent_ledger():
 def test_both_partners_see_the_same_upcoming_conditions():
     engine, match, a, b = make_match(tunnels=2)
     assert engine.public_state(match, a)["next"] == engine.public_state(match, b)["next"]
+
+
+def test_the_air_holds_still_until_both_have_shot():
+    """The second shooter of a round must face the *same* tunnels as the first.
+
+    This is the whole point of seeding conditions per round: with a per-shot
+    seed the two of you drew different air on the same round, so a round could
+    be handed to whoever got the calmer one. `next` is what the court is drawn
+    from, so comparing it is comparing what the player actually shoots into.
+    """
+    engine, match, a, b = make_match(shots=3, tunnels=2)
+
+    opening = engine.public_state(match, a)["next"]
+    engine.dispatch(match, a, "shoot", {"angle": 45, "power": 0.8})
+    assert engine.public_state(match, b)["next"] == opening, "the air moved mid-round"
+
+    engine.dispatch(match, b, "shoot", {"angle": 45, "power": 0.8})
+    assert engine.public_state(match, a)["next"] != opening, "the air never moved at all"
+
+
+def test_the_round_counter_follows_the_pair_of_shots():
+    engine, match, a, b = make_match(shots=4, tunnels=1)
+    seen = []
+    for _ in range(4):
+        for who in (a, b):
+            state = engine.public_state(match, who)
+            seen.append((state["round"], state["opens_round"]))
+            engine.dispatch(match, who, "shoot", {"angle": 45, "power": 0.8})
+    assert seen == [(1, True), (1, False), (2, True), (2, False),
+                    (3, True), (3, False), (4, True), (4, False)]
 
 
 def test_the_better_shooter_wins():

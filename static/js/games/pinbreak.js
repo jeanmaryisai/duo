@@ -21,6 +21,7 @@ export function mountPinBreak({ root, bus, socket, bootstrap }) {
     judgeCode: root.querySelector('[data-pb="judge-code"]'),
     judgeMarks: root.querySelector('[data-pb="judge-marks"]'),
     judgeSend: root.querySelector('[data-pb="judge-send"]'),
+    judgeAll: root.querySelector('[data-pb="judge-all"]'),
     waiting: root.querySelector('[data-pb="waiting"]'),
     assist: root.querySelector('[data-pb="assist"]'),
     assistHint: root.querySelector('[data-pb="assist-hint"]'),
@@ -28,6 +29,10 @@ export function mountPinBreak({ root, bus, socket, bootstrap }) {
   };
   let current = bootstrap;
   let marks = [];
+  //: "Tout bon" is armed by the first press and sent by the second. It closes
+  //: the round, and a one-tap button that ends a game is a button you will one
+  //: day end a game with by accident.
+  let armed = false;
 
   const length = () => current.state?.length || 4;
   const letters = () => current.state?.alphabet === 'letters';
@@ -53,18 +58,49 @@ export function mountPinBreak({ root, bus, socket, bootstrap }) {
     }
   }
 
+  /* --- "tout bon", in one tap --------------------------------------------- */
+  function paintArmed() {
+    if (!els.judgeAll) return;
+    els.judgeAll.classList.toggle('is-armed', armed);
+    els.judgeAll.textContent = armed ? 'Confirmer : tout bon' : 'Tout bon — c\'est percé';
+  }
+
+  function disarm() {
+    if (!armed) return;
+    armed = false;
+    paintArmed();
+  }
+
+  function sendMarks() {
+    socket.send('match.action', {
+      match: current.id, action: 'judge', payload: { marks: marks.slice() },
+    });
+    disarm();
+  }
+
   els.judgeMarks?.addEventListener('click', (event) => {
     const cell = event.target.closest('[data-index]');
     if (!cell) return;
     const i = Number(cell.dataset.index);
     marks[i] = CYCLE[(CYCLE.indexOf(marks[i] || 'absent') + 1) % CYCLE.length];
+    // Touching a case means you are marking by hand after all.
+    disarm();
     paintMarks();
   });
 
-  els.judgeSend?.addEventListener('click', () => {
-    socket.send('match.action', {
-      match: current.id, action: 'judge', payload: { marks: marks.slice() },
-    });
+  els.judgeSend?.addEventListener('click', sendMarks);
+
+  els.judgeAll?.addEventListener('click', () => {
+    if (!armed) {
+      // Fill the strip first, so the second tap confirms something visible
+      // rather than something remembered.
+      marks = Array.from({ length: length() }, () => 'exact');
+      armed = true;
+      paintMarks();
+      paintArmed();
+      return;
+    }
+    sendMarks();
   });
 
   /* --- actions ---------------------------------------------------------- */
@@ -205,6 +241,20 @@ export function mountPinBreak({ root, bus, socket, bootstrap }) {
         : 'Ton duo réfléchit à sa proposition.';
     }
 
+    // The shared pending bar, for the two things you *send* here and then owe an
+    // answer on: a proposed code, and a locked secret. Someone else thinking
+    // about their own move is not a pending request and does not go on it.
+    const votes = state.state.assist_votes || {};
+    const askedForAssist = Boolean(votes[mineId]) && !state.state.assist;
+    window.duo?.waiting(
+      state.status === 'finished' ? null
+        : (other.pending && other.pending.by === state.you
+          ? `Ton duo corrige ${other.pending.code}`
+          : (mine.locked && !other.locked
+            ? `Ton ${isLetters ? 'mot' : 'code'} est verrouillé — il manque le sien`
+            : (askedForAssist ? 'Machine assistante demandée' : null))),
+    );
+
     root.querySelector('[data-pb="reveal"]').hidden = !(mine.closed && !mine.revealed);
     root.querySelector('[data-pb="concede"]').hidden = !state.state.started || other.closed;
 
@@ -229,12 +279,16 @@ export function mountPinBreak({ root, bus, socket, bootstrap }) {
     const pendingCode = mine.pending?.code || '';
     if (grew || marks.length !== size || pendingCode !== (els.judgeCode?.dataset.code || '')) {
       marks = Array.from({ length: size }, () => 'absent');
+      // A new guess to mark: nothing carried over from the last one, least of
+      // all a primed "tout bon".
+      armed = false;
     }
     if (els.judgeCode) {
       els.judgeCode.dataset.code = pendingCode;
       els.judgeCode.textContent = pendingCode;
     }
     paintMarks();
+    paintArmed();
     renderAssist(state.state);
   }
 

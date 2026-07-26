@@ -40,6 +40,7 @@ Two channel-layer groups matter:
 | `mascot.invite` | `{name}` | Proposes a paired animation (a "duet"). |
 | `mascot.accept` | `{name}` | Accepting fans out `mascot.duet` to **both**. |
 | `presence.ping` | `{at}` | Heartbeat; answered directly with `presence.pong`. |
+| `presence.here` | `{}` | "So am I." Re-broadcasts the sender's own `presence.join` to the couple. Nothing on the server tracks who is connected, so whoever connects **second** misses the first one's arrival and would otherwise believe they are alone. The incumbent answers once — guarded client-side by `waiting.js`, or the two of them announce at each other for as long as the page is open. |
 | `presence.call` | `{on}` | "We're on the phone" flag. No client UI yet. |
 | `match.action` | `{match, action, payload}` | The single entry point for every turn-based game. `match` = match id; `action` = engine action name; `payload` = game-specific. |
 
@@ -57,7 +58,7 @@ Unknown types are ignored silently.
 | `mascot.gesture` | `{user, name}` | partner only |
 | `mascot.invite` | `{from, name}` | partner only |
 | `mascot.duet` | `{name, with}` | couple (both play it in step) |
-| `presence.join` / `presence.leave` | `{user}` | couple |
+| `presence.join` / `presence.leave` | `{user}` | couple — **including the sender**. Anything acting on a join has to check *who* arrived; the pairing page did not, and reloaded on its own connection in a loop. |
 | `presence.pong` | `{at}` | requester |
 | `presence.call` | `{user, on}` | couple |
 | `match.state` | full redacted state, see below | **per user** |
@@ -116,7 +117,8 @@ The games that lean hardest on this, and what they hide:
 | `pinbreak` | also the pending guess's marking — only the secret's owner may `judge` |
 | `mirror` | the original, except during a **timed look**: when the window closes the cells stop being sent. The copier's work in progress is never sent to the person being copied — only a count |
 | `defuse` | the bomb from the reader and the manual from the holder, per module, until it is solved or the bomb goes off |
-| `discs`, `freethrow`, `racer`, `skyduel` | nothing — both partners watch the same board |
+| `discs` | **the disc your duo armed**, for as long as the round is open. `locked` says *whether* each of you has committed; `armed` comes back only to the player who chose it. Everything else on that table is public |
+| `freethrow`, `racer`, `skyduel`, `shootout` | nothing — both partners watch the same board |
 
 Two shapes inside `state` are worth spelling out because the client draws
 straight from them:
@@ -132,6 +134,7 @@ reported carries the **replay frame it happened on**:
   "sand":   [ { "x", "y", "r" } ]            // eats speed, does not bounce
 },
 "last": { "frames": [...], "order": [...],
+          "flicks": [ { "by", "disc", "owner", "borrowed" } ],  // both, this round
           "events": [ { "t": "peg|bumper|bar|slant|clack", "x", "y",
                         "f": 12 } ] }        // ← the frame, so a spark fires *when* it happened
 ```
@@ -139,6 +142,21 @@ reported carries the **replay frame it happened on**:
 Without `f` the only honest thing a client can do is not draw the contacts at
 all: the list arrives whole, and forty sparks at frame zero is a lie about what
 the shot did.
+
+The rest of a `discs` round is these four fields:
+
+```jsonc
+"locked":  { "12": true, "13": false },   // who has committed — never to what
+"armed":   3,                             // *your* disc, or null. Never theirs
+"reach":   [0, 1, 2, 5],                  // what you may flick: your half of the table
+"owed_by": [13]                           // who the round is still waiting on
+```
+
+`owed_by` excludes anyone with nothing on their half: a player who physically
+cannot act must not be waited for, or the round hangs on a move that cannot be
+made. `reach` is derived from positions both partners can already see, so it
+reveals nothing — it saves the client from re-deriving the rule and from offering
+a sling on a disc the server will refuse.
 
 `mirror`'s per-lane `result` is a mark sheet, not a percentage:
 
@@ -163,14 +181,15 @@ per-viewer; the client either follows `url` or waits for `match.state`).
 
 ## Simulation sockets
 
-Both live games run on the same harness (`apps/games/core/realtime.py`) and
-therefore have the **same message shapes**, differing only in a prefix and in
+All three live games run on the same harness (`apps/games/core/realtime.py`)
+and therefore have the **same message shapes**, differing only in a prefix and in
 what a snapshot contains.
 
 | Game | Path | Prefix |
 | --- | --- | --- |
 | skyduel | `/ws/arena/{match_id}/` | `arena` |
 | racer | `/ws/race/{match_id}/` | `race` |
+| shootout | `/ws/shootout/{match_id}/` | `shootout` |
 
 Closes with `4401` if there is no player on the scope, `4403` if the match
 isn't this player's couple's.
@@ -185,6 +204,12 @@ isn't this player's couple's.
   heading in radians, or `null` for "straight ahead" — the second thumb stick on
   a phone, the mouse on a laptop. Non-finite values are dropped to `null`.
 - `race.input`: `{steer, throttle, brake}`, each clamped.
+- `shootout.input`: `{shoot: {aim, power}}`, both clamped. A **request**, not a
+  shot: the simulation consumes it only if the cooldown allows and the player is
+  under the live-ball cap, and drops it otherwise. It is deliberately not queued
+  — a queue that remembered every tap would let a fast finger bank shots and
+  empty them the instant the cooldown expires, which is the one thing the
+  cooldown exists to prevent.
 
 **Server → client**
 
@@ -228,21 +253,59 @@ game lives in a box, so a pickup you can read is always safe to take.
 
 ```jsonc
 { "t": 12.34,
-  "track": "arachide", "laps": 5, "half": 78,
-  "line":        [ [x, y], … ],   // the circuit centre line, closed
+  "track": "arachide", "label": "L'arachide", "laps": 7,
+  "half": 82,                     // ← PER CIRCUIT. The difficulty dial
+  "clock": 455,                   // seconds before the race times out; scales with laps
+  "line":        [ [x, y], … ],   // the circuit centre line, closed. May cross itself
   "checkpoints": [ [x, y], … ],   // index 0 is the start line
   "pads":        [ [x, y], … ],   // boost pads
+  "slicks":      [ [x, y, r], … ],// oil: costs grip, never speed
   "cars": [ { "id", "x", "y", "a", "sp",
               "lap", "cp",        // next checkpoint index (wraps)
               "passed",           // checkpoints taken — monotonic, used for ranking
-              "boost", "off", "best", "pos" } ],
+              "boost", "off", "oil", "best", "pos" } ],
   "over": false, "winner": null,
-  "events": [ /* boost, bump, cp, lap, end */ ] }
+  "events": [ /* boost, bump, oil, cp, lap, end */ ] }
 ```
 
-`line`, `checkpoints` and `pads` ride along on every tick rather than only the
-kickoff, exactly like the arena's `walls` — it is a few hundred bytes and it
-keeps the client stateless.
+`line`, `checkpoints`, `pads` and `slicks` ride along on every tick rather than
+only the kickoff, exactly like the arena's `walls` — it is a few hundred bytes
+and it keeps the client stateless.
+
+`half` is per circuit and the client must draw from it, not from a constant: the
+tarmac ribbon *is* the "on the track" test the server runs, so a client with its
+own idea of the width shows a road that is not the road.
+
+`oil` on a car is the only warning either player gets that a slick has taken
+their grip — it costs no speed, so the speed readout says nothing is wrong.
+
+### Shootout snapshot
+
+```jsonc
+{ "t": 12.34, "left": 107.7, "duration": 120,
+  "hoop":  { "x": 0.77, "z": 4.6, "sway": 0.85, "drift": 0 },  // metres; slides on the clock
+  "balls": [ { "id", "by", "x", "y", "z", "in", "metal" } ],
+  "players": [ { "id", "x", "made", "shots", "swishes",
+                 "cool",            // seconds of cooldown left
+                 "live" } ],        // balls of theirs in the air
+  "court": { /* every constant the renderer needs, incl. side_span & cooldown */ },
+  "over": false, "winner": null,
+  "events": [ /* shot, rim, board, made, clack, end */ ] }
+```
+
+The only snapshot in the app with three dimensions: `x` across, `y` up, `z` away
+toward the ring, all in metres. Balls are keyed by **`id`**, not by position in
+the array — they appear and vanish constantly, and a client interpolating index
+`n` against index `n` of the last snapshot makes every ball jump sideways the
+moment another one lands.
+
+`court` carries `side_span` and `cooldown` on purpose: the client draws the aim
+marker and the cooldown bar from them, so what it shows is what the simulation
+will actually use rather than a second copy that drifts the first time either is
+retuned.
+
+The hoop's position is a **pure function of the clock**, so it never has to be
+explained and a reconnecting client is instantly in step.
 
 ### Lifecycle
 

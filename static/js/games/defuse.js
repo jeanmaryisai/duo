@@ -166,6 +166,10 @@ export function mountDefuse({ root, bus, socket, bootstrap }) {
     paintClock();
     if (!ticking && s.armed) ticking = setInterval(paintClock, 250);
     if (ticking && (s.boom || s.defused)) { clearInterval(ticking); ticking = null; }
+
+    // The shared pending bar. "Ready" is the one thing you send here that the
+    // other has to answer before the clock starts.
+    window.duo?.waiting(mineArmed && !s.armed ? 'Tu es prêt — il manque ton duo' : null);
   }
 
   bus.on('match.state', (state) => { if (state.id === current.id) render(state); });

@@ -205,6 +205,15 @@ button:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
 .btn-two { background: var(--ink-two); color: #06210e; }
 .btn-blend { background: var(--blend); color: #2b2100; }
 
+/* A button whose first press only arms it. The ring is the tell that the next
+   press is the one that does something — no dialog, no modal, and the state is
+   readable from across a room. */
+.is-armed {
+  background: var(--warn);
+  color: #2b1400;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 38%, transparent);
+}
+
 input, select, textarea {
   font: 400 1rem var(--body);
   color: var(--paper);
@@ -725,6 +734,44 @@ input.worded {
 .board td.num { font-family: var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
 .rank { font-family: var(--display); font-size: 1.15rem; color: var(--blend); }
 
+/* --- the waiting bar ---------------------------------------------------- *
+   Sits directly under the top bar on every page, so "did that go through?" has
+   the same answer in the same place whatever you are playing. Warm gold while
+   the answer is merely late; apricot once we know the other tab is shut, which
+   is a different problem and should not look like the same one. */
+.waitbar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--blend) 40%, transparent);
+  border-left: 4px solid var(--blend);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--blend) 9%, transparent);
+}
+.waitbar.is-cold {
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  border-left-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+}
+.waitbar strong { font-weight: 500; }
+.waitbar__dots { display: inline-flex; gap: 3px; }
+.waitbar__dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--blend);
+  animation: duo-wait 1.1s ease-in-out infinite;
+}
+.waitbar__dots i:nth-child(2) { animation-delay: 0.16s; }
+.waitbar__dots i:nth-child(3) { animation-delay: 0.32s; }
+.waitbar.is-cold .waitbar__dots i { background: var(--warn); }
+@keyframes duo-wait {
+  0%, 100% { opacity: 0.25; transform: translateY(0); }
+  50%      { opacity: 1;    transform: translateY(-2px); }
+}
+
 /* --- arena ------------------------------------------------------------- */
 .arena {
   position: relative;
@@ -823,6 +870,23 @@ input.worded {
   min-width: 108px;
 }
 .arena-hud__side:last-child { align-items: flex-end; }
+
+/* The shooting contest has a clock, and the clock is the whole game: it goes in
+   the middle, above both scores, where neither player has to look away from
+   their own hoop to read it. */
+.arena-hud--shootout { flex-direction: column; align-items: stretch; gap: 0.4rem; }
+.shootout-clock {
+  align-self: center;
+  font-family: var(--display);
+  font-size: 1.35rem;
+  letter-spacing: 0.12em;
+  color: var(--paper);
+  background: rgba(15, 24, 19, 0.62);
+  border-radius: var(--radius-sm);
+  padding: 0.15rem 0.6rem;
+}
+.shootout-clock.is-urgent { color: var(--warn); }
+.shootout-scores { display: flex; justify-content: space-between; gap: 0.75rem; }
 .arena-hud__lives {
   color: var(--who);
   font-size: 0.95rem;

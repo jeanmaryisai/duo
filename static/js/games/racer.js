@@ -188,6 +188,9 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
       if (event.pid === you) flash('TURBO');
     } else if (event.t === 'bump') {
       burst(event.x, event.y, 10, 110, 0.4, KERB_A);
+    } else if (event.t === 'oil') {
+      burst(event.x, event.y, 12, 90, 0.55, 'rgba(150,180,255,.85)');
+      if (event.pid === you) flash('HUILE');
     } else if (event.t === 'lap' && event.pid === you) {
       flash(`TOUR ${event.lap} · ${event.split}s`);
     }
@@ -277,6 +280,9 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
       if (car.best) tags.push(`meilleur ${car.best}s`);
       if (car.id === leader.id) tags.push('en tête');
       if (car.off) tags.push('hors piste');
+      // Oil takes your grip, not your speed, so the speed readout says nothing
+      // is wrong. This line is the only warning either of you gets.
+      if (car.oil) tags.push('huile');
       if (car.boost > 0) tags.push('turbo');
       meta.textContent = tags.join(' · ');
       side.appendChild(meta);
@@ -292,7 +298,7 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
   let groundKey = '';
 
   function buildGround(state) {
-    const key = `${state.track}:${state.half}:${state.line.length}`;
+    const key = `${state.track}:${state.half}:${state.line.length}:${(state.slicks || []).length}`;
     if (groundKey === key && ground) return;
     groundKey = key;
     ground = document.createElement('canvas');
@@ -382,6 +388,42 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
       });
     });
 
+    // Oil. Painted *before* the pads and after the kerbs, so it reads as
+    // something spilt on the road rather than as part of it. Dark and glossy: a
+    // ragged blot with a rainbow sheen on top, because the one thing it must not
+    // look like is a shadow you can drive through without thinking. Every patch
+    // sits to one side of the road on purpose — see `track.Track._slicks`.
+    (state.slicks || []).forEach(([x, y, r], index) => {
+      for (let dy = -r; dy <= r; dy += PX) {
+        // A ragged edge from a cheap deterministic wobble: a perfect circle of
+        // oil looks like a target painted on the track.
+        const wob = 1 + 0.12 * Math.sin((dy / PX) * 1.7 + index * 2.3);
+        const halfW = Math.sqrt(Math.max(0, r * r - dy * dy)) * wob;
+        if (halfW < PX / 2) continue;
+        // Translucent, not near-black. At 82% opacity this was a hole in the
+        // road — the asphalt grain vanished and the eye read a pit rather than
+        // a stain, which is a completely different instruction to a driver.
+        // Letting the tarmac through is the whole difference.
+        g.fillStyle = 'rgba(10,12,18,.5)';
+        g.fillRect(snap(x - halfW), snap(y + dy), snap(halfW * 2) || PX, PX);
+        // A thinner, warmer film at the very edge, so it feathers out instead
+        // of ending on a hard black line.
+        g.fillStyle = 'rgba(30,26,20,.28)';
+        g.fillRect(snap(x - halfW - PX), snap(y + dy), PX, PX);
+        g.fillRect(snap(x + halfW), snap(y + dy), PX, PX);
+      }
+      // The sheen: streaks of oily colour, dense enough to be the dominant read.
+      // This is the part that says "liquid" — without it the patch is just dark.
+      for (let i = 0; i < 70; i += 1) {
+        const a = i * 2.39996;                      // golden-angle scatter
+        const d = r * 0.9 * Math.sqrt(i / 70);
+        g.fillStyle = ['rgba(140,180,255,.42)', 'rgba(196,140,255,.36)',
+                       'rgba(140,255,220,.30)'][i % 3];
+        g.fillRect(snap(x + Math.cos(a + index) * d),
+                   snap(y + Math.sin(a + index) * d * 0.85), 2 * PX, PX);
+      }
+    });
+
     // Boost pads: a plate with chevrons pointing the way you are meant to cross
     // it, rotated to the track. A pad you can take backwards is a pad that
     // looks like a decoration.
@@ -448,7 +490,7 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
 
   /** A car, from above: shadow, four tyres, a body with a nose and a rear wing,
    *  a cockpit, and flames out the back when the turbo is lit. */
-  function drawCar(car, ink, boosting, off) {
+  function drawCar(car, ink, boosting, off, oiled) {
     ctx.save();
     ctx.translate(snap(car.x), snap(car.y));
     ctx.rotate(car.a);
@@ -498,6 +540,19 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
       }
       ctx.globalAlpha = 1;
     }
+    if (oiled) {
+      // A ring of oily flecks around a sliding car. Oil costs no speed, so
+      // without a mark on the car itself there is nothing on screen to explain
+      // why the steering stopped answering.
+      ctx.globalAlpha = 0.75;
+      for (let i = 0; i < 7; i += 1) {
+        const a = (i / 7) * Math.PI * 2 + (car.a || 0);
+        ctx.fillStyle = i % 2 ? 'rgba(150,180,255,.9)' : 'rgba(12,14,20,.9)';
+        ctx.fillRect(snap(car.x + Math.cos(a) * 9 * PX),
+                     snap(car.y + Math.sin(a) * 9 * PX), PX, PX);
+      }
+      ctx.globalAlpha = 1;
+    }
   }
 
   function draw(now) {
@@ -519,7 +574,7 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
         // A car never wraps, so a plain angle lerp is safe except across ±π.
         a: Math.abs(car.a - before.a) > Math.PI ? car.a : lerp(before.a, car.a, t),
       };
-      drawCar(view, INK[index % INK.length], car.boost > 0, car.off);
+      drawCar(view, INK[index % INK.length], car.boost > 0, car.off, car.oil);
     });
 
     for (let i = particles.length - 1; i >= 0; i -= 1) {

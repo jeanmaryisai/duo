@@ -19,11 +19,28 @@ différentes**. Presque toutes les bonnes idées ci-dessous s'appuient là-dessu
 | Duel aérien | action temps réel | non |
 | **Miroir** | expression / langage | non |
 | **Désamorçage** | asymétrique, chrono | **oui** |
-| **Lancer franc** | précision | non |
-| **Disques** | adresse, tour par tour | non |
+| **Lancer franc** | précision, tour par tour | non |
+| **Concours de tirs** | précision, temps réel, tir libre | non |
+| **Disques** | adresse, tirs simultanés | non |
 | **Course** | pilotage temps réel | non |
 
-Les idées ci-dessous ne recyclent aucun de ces huit.
+Les idées ci-dessous ne recyclent aucun de ces neuf.
+
+### Les trois formes de tour, maintenant
+
+Il y en a trois, et choisir la bonne est la première décision d'un jeu neuf :
+
+- **Chacun son tour** — Nombre juste, Code secret, Miroir, Désamorçage, Lancer
+  franc. L'un attend l'autre, et c'est le sujet du jeu.
+- **En même temps** — Disques. Les deux arment leur coup en secret, puis le
+  serveur joue les deux dans *une seule* simulation. Le choix de l'autre est
+  caché jusqu'à la résolution, sinon c'est un tour par tour déguisé.
+- **Personne n'attend** — Duel aérien, Course, Concours de tirs. Une boucle sur
+  le serveur, deux intentions qui arrivent quand elles arrivent.
+
+La deuxième forme est la plus récente et la moins exploitée : elle donne des
+jeux courts, tendus, et sans le stress d'un jeu temps réel. Plusieurs idées
+ci-dessous sont marquées **[simultané]** pour cette raison.
 
 ---
 
@@ -230,11 +247,75 @@ sel est là : votre code est visible par l'autre couple, mais pas compréhensibl
 
 ---
 
+---
+
+# Partie 3 — Trois jeux simultanés
+
+Écrites après *Disques*, une fois qu'on a vu ce que la forme « en même temps »
+donne réellement : une manche dure dix secondes, personne ne regarde l'autre
+réfléchir, et le fait que l'autre ait **déjà choisi sans que tu saches quoi**
+change complètement la façon dont tu choisis, toi.
+
+## 1. Pierre-papier-tempête ★ recommandé — coût S  [simultané]
+
+Une grille de six cartes face visible entre vous. Chaque manche, vous en
+choisissez une en secret et elles se révèlent ensemble. Elles ne se battent pas
+au tableau : elles **se battent physiquement**, sur le même petit plateau que
+*Disques*, avec des poussées, des poids et des rebonds. « Le marteau bat la
+plume » n'est écrit nulle part — c'est la simulation qui le décide, et tu
+l'apprends en le voyant.
+
+Une carte jouée est retirée de ta main pour trois manches. Donc « la meilleure »
+n'existe pas : il y a celle que tu as encore, et celle qu'il a probablement
+encore.
+
+**Pourquoi ça marche ici.** Toute la mécanique est déjà là — armer un coup en
+secret, résoudre les deux dans une seule simulation, cacher le choix de l'autre
+dans `public_state`. C'est *Disques* avec une main de cartes à la place d'une
+fronde.
+
+**Coût.** S. Un nouveau `board.py` de 150 lignes et une main. Rien de neuf côté
+moteur.
+
+## 2. Le marché — coût M  [simultané]
+
+Six lots au milieu. Chaque manche, vous misez tous les deux en secret sur le
+même lot ou sur deux différents. Deux mises sur le même lot : le plus offrant
+l'emporte **et paie**, l'autre récupère sa mise *plus un intérêt*. Deux lots
+différents : chacun paie ce qu'il a misé. Vous partez avec le même magot et il
+ne se recharge pas.
+
+C'est un jeu de lecture de l'autre pur, sans hasard et sans contenu à fournir —
+et il se joue très bien au téléphone, en s'accusant mutuellement de bluffer.
+
+**Coût.** M. Le moteur est trivial ; c'est l'équilibrage des valeurs des lots
+qui demande une soirée d'essais.
+
+## 3. Le duel de fusées — coût M  [simultané]
+
+Version « coup par coup » du duel aérien pour ceux qui n'aiment pas le temps
+réel. Chaque manche, vous programmez chacun **trois ordres** (tourner, avancer,
+tirer) et les deux vaisseaux les exécutent en même temps, à la seconde près. On
+regarde. On rit. On recommence.
+
+Le plaisir est entièrement dans la prédiction : tu ne tires pas là où il est, tu
+tires là où tu penses qu'il aura décidé d'aller.
+
+**Coût.** M. La simulation est celle du duel aérien, mais jouée en trois pas
+depuis un plan au lieu d'être pilotée. Le vrai travail est l'interface de
+programmation des ordres.
+
+---
+
 ## Recommandation
 
-**À deux, pour tout de suite :** *Les deux clés* (coût S, se livre en une
-soirée) puis *Le phare* (le plus beau des cinq, et il réutilise le harnais
-temps réel qui vient d'être extrait).
+**À deux, pour tout de suite :** *Pierre-papier-tempête* — c'est le moins cher
+des trois, il réutilise directement ce que *Disques* vient de prouver, et c'est
+le seul de toute cette liste qui n'a besoin d'aucun nouveau concept dans le
+moteur.
+
+**Ensuite :** *Les deux clés* (coût S, se livre en une soirée) puis *Le phare*
+(le plus beau des cinq coopératifs, et il réutilise le harnais temps réel).
 
 **À quatre :** ne pas commencer par un jeu. Commencer par le socle (la table,
 l'ordre de tour, les équipes) — ensuite *Duel aérien 2v2* tombe presque tout

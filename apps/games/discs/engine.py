@@ -1,11 +1,21 @@
 """Disques — envoie tous tes disques dans le camp d'en face.
 
-A turn is one flick. The twist is whose disc you may flick: **either one of
-yours, or one of theirs.** Sending one of your own across is progress; knocking
-one of theirs back out of your camp is defence, and it is usually the better
-move — which is what stops this being a game of pure aim.
+Two things make a round:
 
-The board is simulated server-side per shot, exactly like the free throw: the
+**You both aim at once.** There is no turn. Each of you locks in a flick against
+the board as it stands, and when both are in the server launches them into the
+*same* simulation. So the discs can meet in mid-table — a collision neither of
+you could have arranged alone, and the reason a round is worth watching even
+when your own shot was ordinary. While a round is open, the disc your duo picked
+is **not** in the state they receive: simultaneous means hidden, or it is just a
+slow turn where the second player gets to answer the first.
+
+**You can only reach your own half.** A disc on your side of the wall is yours to
+flick, whoever owns it; a disc across the wall is out of reach. Sending your own
+across is progress. Knocking one of *theirs* back out of your half is defence —
+a disc of theirs sitting in your camp is a disc that has scored.
+
+The board is simulated server-side per round, exactly like the free throw: the
 server plays the whole rebound out and hands both browsers the same frames.
 """
 from __future__ import annotations
@@ -27,16 +37,22 @@ class DiscsEngine(BaseEngine):
         per_player = int(match.config.get("discs", 4))
         return {
             "started": True,
-            "turn": match.created_by_id,
+            # Nobody's turn, ever. Left in the state as None rather than removed
+            # so `require_turn` reads it as "anyone may act" instead of tripping.
+            "turn": None,
             # Which half of the board belongs to whom. Fixed at creation so it
             # can never drift; the creator is always at the bottom.
             "camps": {str(match.created_by_id): physics.BOTTOM,
                       str(next(u.pk for u in members if u.pk != match.created_by_id)):
                           physics.TOP},
             "discs": physics.dump(physics.starting_discs(per_player)),
-            "shots": 0,
+            #: The flick each player has locked in for the open round, or None.
+            #: Both in (or the only one that *can* be in) and the board resolves.
+            "aims": {str(u.pk): None for u in members},
+            "rounds": 0,
             "last": None,
             "winner": None,
+            "over": False,
         }
 
     # --- helpers ----------------------------------------------------------
@@ -49,14 +65,26 @@ class DiscsEngine(BaseEngine):
     def _table(self, match) -> physics.Table:
         return physics.layout(match.config.get("layout", "classique"))
 
-    # --- actions ----------------------------------------------------------
-    @action("flick")
-    def flick(self, match, actor, payload) -> Outcome:
-        self.require_turn(match, actor)
-        if match.state.get("winner") is not None:
-            raise ActionError("La partie est finie.")
+    def _aims(self, match) -> dict:
+        return match.state.setdefault(
+            "aims", {uid: None for uid in match.state["camps"]}
+        )
 
-        discs = physics.load(match.state["discs"])
+    def _owed_by(self, match, discs) -> list[int]:
+        """Who still owes a flick this round.
+
+        A player with nothing on their half owes nothing: they physically cannot
+        act, so waiting for them would hang the round. That happens when every
+        disc has ended up across the wall from them, and it resolves itself as
+        soon as their duo sends one back — but the round in between still has to
+        be playable.
+        """
+        aims = self._aims(match)
+        return [int(uid) for uid, camp in match.state["camps"].items()
+                if aims.get(uid) is None and physics.reachable(discs, camp)]
+
+    @staticmethod
+    def _read_aim(payload) -> tuple[int, float, float]:
         try:
             disc_id = int(payload["disc"])
             angle = float(payload["angle"])
@@ -67,66 +95,112 @@ class DiscsEngine(BaseEngine):
             raise ActionError("Tir illisible.")
         if power <= 0:
             raise ActionError("Tire un peu plus fort.")
+        return disc_id, angle, power
 
+    # --- actions ----------------------------------------------------------
+    @action("flick")
+    def flick(self, match, actor, payload) -> Outcome:
+        """Lock in your flick. The board only moves once both are in."""
+        if match.state.get("over"):
+            raise ActionError("La partie est finie.")
+        aims = self._aims(match)
+        if aims.get(str(actor.pk)) is not None:
+            raise ActionError("Ton tir est déjà armé. C'est ton duo qu'on attend.")
+
+        discs = physics.load(match.state["discs"])
+        disc_id, angle, power = self._read_aim(payload)
         disc = next((d for d in discs if d.id == disc_id), None)
         if disc is None:
             raise ActionError("Ce disque n'existe pas.")
 
-        physics.launch(disc, angle, power)
+        mine = self._camp(match, actor.pk)
+        if physics.side_of(disc) != mine:
+            raise ActionError("Ce disque est de l'autre côté du mur : hors de portée.")
+
+        aims[str(actor.pk)] = {"disc": disc_id, "angle": angle, "power": power}
+        # No disc id in the event: it is broadcast to both partners, and which
+        # disc you picked is the one thing worth hiding until the round resolves.
+        events = [Event("disc.armed", {"by": actor.pk})]
+
+        if self._owed_by(match, discs):
+            return Outcome(events=events)
+        return self._resolve(match, discs, events)
+
+    def _resolve(self, match, discs, events) -> Outcome:
+        """Launch every locked flick into one simulation and play it out."""
+        aims = self._aims(match)
+        by_disc = {d.id: d for d in discs}
+        flicks = []
+        for uid, aim in sorted(aims.items()):
+            if aim is None:
+                continue
+            disc = by_disc[int(aim["disc"])]
+            physics.launch(disc, float(aim["angle"]), float(aim["power"]))
+            flicks.append({"by": int(uid), "disc": disc.id, "owner": disc.owner,
+                           "borrowed": disc.owner != match.state["camps"][uid]})
         played = physics.simulate(discs, self._table(match))
 
-        mine = self._camp(match, actor.pk)
-        theirs = physics.enemy_camp(mine)
         match.state["discs"] = physics.dump(discs)
-        match.state["shots"] += 1
+        match.state["rounds"] += 1
+        match.state["aims"] = {uid: None for uid in aims}
         match.state["last"] = {
-            "by": actor.pk,
-            "disc": disc_id,
-            "owner": disc.owner,
+            "round": match.state["rounds"],
+            # Which discs were launched and by whom — the client highlights them
+            # through the replay so you can follow your own among the traffic.
+            "flicks": flicks,
             # The order the frames are packed in — the client needs it to know
             # which pair of numbers is which disc.
             "order": [d.id for d in discs],
             **played,
         }
 
-        events = [Event("disc.flick", {"by": actor.pk, "disc": disc_id,
-                                       "owner": disc.owner,
-                                       "borrowed": disc.owner != mine})]
+        events = [*events, Event("disc.round", {"round": match.state["rounds"],
+                                                "flicks": flicks})]
 
-        # The player who just moved gets checked first: if a shot happens to
-        # complete both sets at once, it belongs to whoever took it.
-        finished = False
-        for camp, user_id in ((mine, actor.pk), (theirs, self.opponent_id(match, actor))):
-            if physics.has_won(discs, camp):
-                match.state["winner"] = user_id
-                events.append(Event("disc.win", {"user": user_id}))
-                finished = True
-                break
-
-        if not finished:
-            self.swap_turn(match, actor)
-        return Outcome(events=events, finished=finished)
+        winners = [int(uid) for uid, camp in match.state["camps"].items()
+                   if physics.has_won(discs, camp)]
+        if winners:
+            # Both sets home on the same round is a draw, and it has to be: the
+            # discs moved at the same time, so there is no "who shot first" left
+            # to break the tie with.
+            match.state["winner"] = winners[0] if len(winners) == 1 else None
+            match.state["over"] = True
+            events.append(Event("disc.win", {"user": match.state["winner"]}))
+        return Outcome(events=events, finished=bool(winners))
 
     # --- projection -------------------------------------------------------
     def public_state(self, match, viewer) -> dict:
         discs = physics.load(match.state["discs"])
         camps = match.state["camps"]
-        # Nothing is secret here — both partners look at the same table. The
-        # only per-viewer bit is which end of it is "yours", so the board can be
-        # drawn with your camp nearest you on both phones.
+        aims = self._aims(match)
+        mine = camps.get(str(viewer.pk))
+        # The only secret on this table is which disc your duo has picked for the
+        # open round, and it stays here: `locked` says *whether* each of you has
+        # armed a shot, never what it is. Everything else — positions, furniture,
+        # who is where — both of you are looking at anyway.
         return {
             "started": True,
-            "turn": match.state["turn"],
+            "turn": None,
             "camps": camps,
-            "you_are": camps.get(str(viewer.pk)),
+            "you_are": mine,
             "discs": [{"id": d.id, "owner": d.owner, "x": d.x, "y": d.y,
                        "camp": physics.camp_of(d)} for d in discs],
+            # What this viewer may flick. Derived from positions they can already
+            # see, so it reveals nothing — it just saves them guessing the rule.
+            "reach": [d.id for d in physics.reachable(discs, mine)] if mine else [],
             "table": physics.dump_table(self._table(match)),
             "scored": {uid: physics.scored(discs, camp) for uid, camp in camps.items()},
             "per_player": int(match.config.get("discs", 4)),
-            "shots": match.state["shots"],
+            "rounds": match.state["rounds"],
+            "locked": {uid: aim is not None for uid, aim in aims.items()},
+            # Your *own* armed disc comes back to you, so the board can remind
+            # you what you picked while you wait. Never your duo's — that is the
+            # one thing this projection is hiding.
+            "armed": (aims.get(str(viewer.pk)) or {}).get("disc"),
+            "owed_by": self._owed_by(match, discs),
             "last": match.state["last"],
             "winner": match.state["winner"],
+            "over": bool(match.state.get("over")),
             "board": physics.GEOMETRY,
         }
 
@@ -141,7 +215,7 @@ class DiscsEngine(BaseEngine):
                 "user_id": user_id,
                 "score": across * 20 + (40 if user_id == winner else 0),
                 "outcome": "win" if user_id == winner else ("loss" if winner else "draw"),
-                "detail": {"across": across, "shots": match.state["shots"]},
+                "detail": {"across": across, "rounds": match.state["rounds"]},
             })
         return rows
 
@@ -149,7 +223,7 @@ class DiscsEngine(BaseEngine):
 SPEC = GameSpec(
     slug="discs",
     name="Disques",
-    tagline="Une fronde, un mur avec une ouverture, et des quilles. Envoie tout chez l'autre.",
+    tagline="Vous tirez en même temps, chacun de son côté du mur. Envoie tout chez l'autre.",
     engine=DiscsEngine,
     template="games/discs.html",
     modes=MODES,

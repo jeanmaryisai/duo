@@ -5,8 +5,10 @@ server flies the ball and hands both browsers the same trajectory to replay.
 So there is nothing to desynchronise and nothing a client could fake.
 
 The conditions (distance, and wind if the mode has any) are generated from the
-match id, shown *before* you shoot, and identical for both partners on the same
-shot number — nobody gets an easier round than the other.
+match id and shown *before* you shoot. They belong to the **round**, not to the
+shot: the two of you take the same shot, from the same spot, through the same
+air, and the air only moves once you have both had your go. Nobody gets an
+easier ball than the other.
 """
 from __future__ import annotations
 
@@ -38,10 +40,20 @@ class FreeThrowEngine(BaseEngine):
         walk = match.config.get("walk_back")
         return physics.DISTANCES if walk else (physics.DISTANCES[0],)
 
-    def _conditions(self, match, index: int) -> physics.Conditions:
+    @staticmethod
+    def _round_of(index: int) -> int:
+        """Which round shot number `index` belongs to.
+
+        Turns alternate strictly and both players get the same number of balls,
+        so two consecutive shots are one round: yours and theirs. The conditions
+        hang off *this*, never off the shot number — see `shot.conditions_for`.
+        """
+        return index // 2
+
+    def _conditions(self, match, round_index: int) -> physics.Conditions:
         return physics.conditions_for(
             seed=match.pk or 0,
-            index=index,
+            round_index=round_index,
             tunnels=int(match.config.get("tunnels", 0)),
             distances=self._distances(match),
         )
@@ -61,7 +73,7 @@ class FreeThrowEngine(BaseEngine):
             raise ActionError("Visée illisible.") from exc
 
         index = match.state["index"]
-        result = physics.shoot(angle, power, self._conditions(match, index))
+        result = physics.shoot(angle, power, self._conditions(match, self._round_of(index)))
 
         # The ledger keeps the summary; the trajectory lives only in `last`,
         # where it is overwritten by the next shot. An append-only event log is
@@ -96,14 +108,24 @@ class FreeThrowEngine(BaseEngine):
         per_player = self._per_player(match)
         # Nothing here is secret: both partners watch the same ball. The court
         # geometry rides along so the canvas has one source of truth for it.
-        conditions = self._conditions(match, match.state["index"])
+        index = match.state["index"]
+        round_index = self._round_of(index)
+        conditions = self._conditions(match, round_index)
         return {
             "started": True,
             "turn": match.state["turn"],
             "shots": {uid: list(shots) for uid, shots in match.state["shots"].items()},
             "tally": {uid: self._tally(shots) for uid, shots in match.state["shots"].items()},
             "per_player": per_player,
-            "index": match.state["index"],
+            "index": index,
+            # The round is what the header counts, because it is what the
+            # conditions follow: "manche 3 sur 5", both of you in the same air.
+            "round": round_index + 1,
+            "rounds": per_player,
+            # True while the first of the two shots of this round is still owed,
+            # which is the only honest way to say "your duo shoots this same
+            # ball next" on the page.
+            "opens_round": index % 2 == 0,
             "last": match.state["last"],
             # The tunnels ride along so the court can be drawn *before* the
             # shot: the whole point of replacing the old invisible wind is that

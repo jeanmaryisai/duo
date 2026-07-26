@@ -17,7 +17,13 @@ WORLD_W = 1600.0
 WORLD_H = 900.0
 
 CAR_R = 15.0
-TRACK_HALF = 78.0            # how far off the centre line the tarmac reaches
+#: Default tarmac half-width. Every circuit may narrow it — a tighter track is
+#: the cheapest difficulty dial there is, and it costs nothing to draw.
+TRACK_HALF = 78.0
+#: The whole ribbon has to fit inside the world, because a car is clamped to the
+#: world box: tarmac outside it is a racing line against an invisible wall.
+#: Asserted for every circuit in `tests/test_racer.py`.
+WORLD_MARGIN = 10.0
 
 ACCEL = 420.0
 BRAKE = 620.0
@@ -32,9 +38,16 @@ BOOST_TIME = 1.8
 BOOST_SCALE = 1.55
 PAD_R = 26.0
 
+#: Oil. A slick does not slow you down — it takes your grip away, so you keep
+#: exactly the speed you had and lose the ability to change your mind about where
+#: it is going. That is what makes it a hazard you *plan* around rather than one
+#: you are punished by: brake before, not in it.
+OIL_GRIP = 0.18
+SLICK_R = 46.0
+
 CHECKPOINT_EVERY = 4         # every Nth waypoint counts as a checkpoint
 CHECKPOINT_R = 130.0
-MAX_RACE = 300.0             # a race always ends, even if somebody wanders off
+MAX_RACE = 300.0             # the floor on the race clock, for a short race
 
 
 def _loop(points) -> list[tuple[float, float]]:
@@ -52,22 +65,116 @@ def _ring(cx, cy, rx, ry, n, wobble=0.0, lobes=2):
     return points
 
 
+def _even(points, n: int):
+    """Resample a closed polyline to `n` points spaced evenly by arc length.
+
+    Everything downstream assumes the waypoints are evenly spread: a checkpoint
+    is "every Nth waypoint", and a heading is the direction to the next one. A
+    ring with a wobble in it, or any hand-drawn shape, is not evenly spread at
+    all — the points bunch up wherever the curve is slow. Without this the
+    checkpoints crowd into the corners and the grid's heading can point at grass.
+    """
+    count = len(points)
+    spans = [math.hypot(points[(i + 1) % count][0] - points[i][0],
+                        points[(i + 1) % count][1] - points[i][1])
+             for i in range(count)]
+    total = sum(spans)
+    step = total / n
+
+    out = []
+    index = 0
+    walked = 0.0                 # distance covered by whole spans already passed
+    for k in range(n):
+        target = k * step
+        while walked + spans[index] < target and index < count - 1:
+            walked += spans[index]
+            index += 1
+        t = (target - walked) / spans[index] if spans[index] else 0.0
+        ax, ay = points[index]
+        bx, by = points[(index + 1) % count]
+        out.append((ax + (bx - ax) * t, ay + (by - ay) * t))
+    return out
+
+
+def _rotate(points, start: int):
+    """Move the start line round the lap.
+
+    Waypoint 0 is the grid *and* checkpoint 0, so it is the only handle on where
+    the checkpoint phase falls. On the figure eight that matters: a checkpoint
+    sitting at the crossing could be taken from the wrong strand.
+    """
+    start %= len(points)
+    return points[start:] + points[:start]
+
+
 def _track_ring():
-    return _loop(_ring(WORLD_W / 2, WORLD_H / 2, 620, 320, 24))
+    return _loop(_even(_ring(WORLD_W / 2, WORLD_H / 2, 620, 318, 48), 32))
 
 
 def _track_peanut():
-    return _loop(_ring(WORLD_W / 2, WORLD_H / 2, 600, 300, 32, wobble=0.26, lobes=2))
+    return _loop(_even(_ring(WORLD_W / 2, WORLD_H / 2, 545, 300, 64,
+                             wobble=0.26, lobes=2), 40))
 
 
 def _track_clover():
-    return _loop(_ring(WORLD_W / 2, WORLD_H / 2, 560, 300, 40, wobble=0.20, lobes=3))
+    return _loop(_even(_ring(WORLD_W / 2, WORLD_H / 2, 520, 288, 64,
+                             wobble=0.20, lobes=3), 44))
 
 
+def _track_eight():
+    """A circuit that genuinely crosses itself.
+
+    The crossing is the whole point: twice a lap the two of you arrive at the
+    same patch of tarmac from different directions, and neither of you can do
+    anything about the timing. It is the one place on any of these circuits where
+    the other car is a hazard rather than an obstacle.
+
+    `x = cos t, y = sin 2t` is the Lissajous 1:2 — two strands, mirrored about
+    the middle, meeting at exactly one point. The start is rotated so the
+    checkpoint phase puts that point *between* two checkpoints rather than on
+    one; see `test_no_two_checkpoints_can_be_confused`.
+    """
+    points = []
+    n = 88
+    for i in range(n):
+        t = 2 * math.pi * i / n
+        points.append((WORLD_W / 2 + math.cos(t) * 600,
+                       WORLD_H / 2 + math.sin(2 * t) * 322))
+    return _loop(_rotate(_even(points, 48), 3))
+
+
+def _track_hairpins():
+    """Four in-and-out sections, so eight corners and a narrow road.
+
+    A strong odd wobble does what a hand-drawn hairpin would, and it cannot
+    accidentally cross itself: the radius stays a single-valued function of the
+    angle, so the shape is always a star, never a knot.
+    """
+    return _loop(_even(_ring(WORLD_W / 2, WORLD_H / 2, 505, 272, 96,
+                             wobble=0.33, lobes=4), 56))
+
+
+def _track_mountain():
+    """The long one: ten corners, and the laps to feel every one of them."""
+    return _loop(_even(_ring(WORLD_W / 2, WORLD_H / 2, 560, 300, 120,
+                             wobble=0.20, lobes=5), 64))
+
+
+#: A circuit is its centre line plus how wide, how many boost pads and how much
+#: oil. `half` is the difficulty dial: 92 is a motorway, 62 is a road.
 TRACKS: dict[str, dict] = {
-    "anneau": {"label": "L'anneau", "line": _track_ring},
-    "arachide": {"label": "L'arachide", "line": _track_peanut},
-    "trefle": {"label": "Le trèfle", "line": _track_clover},
+    "anneau": {"label": "L'anneau", "line": _track_ring,
+               "half": 92.0, "pads": 4, "slicks": 0},
+    "arachide": {"label": "L'arachide", "line": _track_peanut,
+                 "half": 82.0, "pads": 4, "slicks": 0},
+    "trefle": {"label": "Le trèfle", "line": _track_clover,
+               "half": 76.0, "pads": 4, "slicks": 2},
+    "huit": {"label": "Le huit", "line": _track_eight,
+             "half": 74.0, "pads": 5, "slicks": 2},
+    "epingle": {"label": "Les épingles", "line": _track_hairpins,
+                "half": 64.0, "pads": 6, "slicks": 4},
+    "montagne": {"label": "La montagne", "line": _track_mountain,
+                 "half": 70.0, "pads": 6, "slicks": 3},
 }
 DEFAULT_TRACK = "anneau"
 
@@ -103,6 +210,15 @@ class Pad:
 
 
 @dataclass
+class Slick:
+    """A patch of oil. Laid on *one* side of the road, never across it — a hazard
+    with no way past is a wall you cannot see."""
+    x: float
+    y: float
+    r: float = SLICK_R
+
+
+@dataclass
 class Car:
     pid: int
     x: float
@@ -119,6 +235,7 @@ class Car:
     passed: int = 0
     boost: float = 0.0
     on_track: bool = True
+    on_oil: bool = False
     best_lap: float | None = None
     lap_started: float = 0.0
     input: Input = field(default_factory=Input)
@@ -143,10 +260,20 @@ class Track:
     def __init__(self, player_ids: list[int], seed: int | None = None,
                  track_name: str | None = None, laps: int = 3):
         self.track_name = track_name if track_name in TRACKS else DEFAULT_TRACK
-        self.line: list[tuple[float, float]] = TRACKS[self.track_name]["line"]()
+        spec = TRACKS[self.track_name]
+        self.line: list[tuple[float, float]] = spec["line"]()
+        self.half = float(spec.get("half", TRACK_HALF))
         self.laps = max(1, int(laps))
         self.checkpoints = [self.line[i] for i in range(0, len(self.line), CHECKPOINT_EVERY)]
-        self.pads = self._pads()
+        # Wide enough that you cannot slip past one down the outside, and it grows
+        # with the road: a fixed radius on a narrow circuit is a gate you can
+        # miss, on a wide one it is a gate that catches you from the next corner.
+        self.checkpoint_r = self.half + 46.0
+        self.pads = self._pads(int(spec.get("pads", 4)))
+        self.slicks = self._slicks(int(spec.get("slicks", 0)))
+        # A long race needs a long clock. The floor keeps a two-lap sprint from
+        # being cut short if nobody can drive.
+        self.max_time = max(MAX_RACE, 70.0 + 55.0 * self.laps)
 
         self.cars: dict[int, Car] = {}
         for offset, pid in enumerate(player_ids):
@@ -175,10 +302,55 @@ class Track:
         lane = (offset - 0.5) * 46.0
         return x + nx * lane, y + ny * lane, self._heading_at(0)
 
-    def _pads(self) -> list[Pad]:
+    def _pad_indices(self, count: int) -> list[int]:
+        step = max(1, len(self.line) // max(1, count))
+        return list(range(step // 2, len(self.line), step))
+
+    def _pads(self, count: int) -> list[Pad]:
         """Boost pads sitting on the racing line, spread evenly round the lap."""
-        step = max(1, len(self.line) // 4)
-        return [Pad(*self.line[i]) for i in range(step // 2, len(self.line), step)]
+        return [Pad(*self.line[i]) for i in self._pad_indices(count)]
+
+    def _slicks(self, count: int) -> list[Slick]:
+        """Oil, spread round the lap and laid to one side of the road.
+
+        Never on a boost pad and never on the start line: a plate that both
+        speeds you up and takes your grip away is a coin toss rather than a
+        decision, and a grid full of oil decides the race before it starts.
+        """
+        if count <= 0:
+            return []
+        n = len(self.line)
+        # Measured in world units, not in waypoint indices. An index rule reads
+        # cleanly and then quietly places nothing: on a circuit whose pads happen
+        # to land every nine waypoints there is no index far enough from two of
+        # them at once, and the whole loop falls through placing zero slicks.
+        keep_off = [(p.x, p.y) for p in self.pads] + [self.line[0]]
+        clearance = SLICK_R + PAD_R + 24.0
+        apart = SLICK_R * 4.0
+
+        def far_enough(spot, taken) -> bool:
+            return (all(math.hypot(spot[0] - x, spot[1] - y) > clearance
+                        for x, y in keep_off)
+                    and all(math.hypot(spot[0] - x, spot[1] - y) > apart
+                            for x, y in taken))
+
+        patches: list[Slick] = []
+        placed: list[tuple[float, float]] = []
+        for k in range(count):
+            wanted = int(n * (k + 0.5) / count) % n
+            for shift in range(n):
+                index = (wanted + shift) % n
+                nx, ny = self._normal_at(index)
+                # Alternating sides, half a road width off centre: the clean line
+                # is always there, it is just not the line you were already on.
+                side = 1.0 if k % 2 else -1.0
+                spot = (self.line[index][0] + nx * self.half * 0.5 * side,
+                        self.line[index][1] + ny * self.half * 0.5 * side)
+                if far_enough(spot, placed):
+                    placed.append(spot)
+                    patches.append(Slick(*spot))
+                    break
+        return patches
 
     # --- input ------------------------------------------------------------
     def set_input(self, pid: int, raw: dict) -> None:
@@ -200,7 +372,8 @@ class Track:
         if car.boost > 0:
             car.boost = max(0.0, car.boost - dt)
 
-        car.on_track = self._distance_to_line(car.x, car.y) <= TRACK_HALF
+        car.on_track = self._distance_to_line(car.x, car.y) <= self.half
+        self._check_oil(car)
         top = MAX_SPEED * (BOOST_SCALE if car.boost > 0 else 1.0)
         if not car.on_track:
             top = min(top, GRASS_MAX)
@@ -216,10 +389,13 @@ class Track:
         car.vy += fy * push * dt
 
         # Tyres: scrub off whatever velocity is not pointing where the car is.
+        # Grass and oil both cost grip, and the worse of the two wins — the
+        # alternative is oil on the run-off making the grass *better*.
         along = car.vx * fx + car.vy * fy
         lat_x = car.vx - along * fx
         lat_y = car.vy - along * fy
-        grip = GRIP * (0.45 if not car.on_track else 1.0)
+        grip = GRIP * min(1.0 if car.on_track else 0.45,
+                          OIL_GRIP if car.on_oil else 1.0)
         car.vx -= lat_x * min(1.0, grip * dt)
         car.vy -= lat_y * min(1.0, grip * dt)
 
@@ -249,6 +425,14 @@ class Track:
             best = min(best, _segment_distance(x, y, ax, ay, bx, by))
         return best
 
+    def _check_oil(self, car: Car) -> None:
+        was = car.on_oil
+        car.on_oil = any(math.hypot(car.x - s.x, car.y - s.y) <= s.r + CAR_R
+                         for s in self.slicks)
+        if car.on_oil and not was:
+            self.events.append({"t": "oil", "pid": car.pid,
+                                "x": round(car.x, 1), "y": round(car.y, 1)})
+
     def _check_pads(self, car: Car) -> None:
         for pad in self.pads:
             if math.hypot(car.x - pad.x, car.y - pad.y) <= PAD_R + CAR_R and car.boost <= 0:
@@ -258,7 +442,7 @@ class Track:
 
     def _check_checkpoints(self, car: Car) -> None:
         target = self.checkpoints[car.next_cp]
-        if math.hypot(car.x - target[0], car.y - target[1]) > CHECKPOINT_R:
+        if math.hypot(car.x - target[0], car.y - target[1]) > self.checkpoint_r:
             return
 
         # Checkpoint 0 is the start line: reaching it, having taken every other
@@ -324,7 +508,7 @@ class Track:
             self.winner = max(done, key=self.progress).pid
             self.events.append({"t": "end", "pid": self.winner})
             return
-        if self.time >= MAX_RACE:
+        if self.time >= self.max_time:
             self.finished = True
             ranked = sorted(self.cars.values(), key=self.progress, reverse=True)
             leader, chaser = ranked[0], ranked[-1]
@@ -337,11 +521,14 @@ class Track:
         return {
             "t": round(self.time, 3),
             "track": self.track_name,
+            "label": TRACKS[self.track_name]["label"],
             "line": [[round(x), round(y)] for x, y in self.line],
-            "half": TRACK_HALF,
+            "half": self.half,
             "laps": self.laps,
+            "clock": round(self.max_time),
             "checkpoints": [[round(x), round(y)] for x, y in self.checkpoints],
             "pads": [[round(p.x), round(p.y)] for p in self.pads],
+            "slicks": [[round(s.x), round(s.y), round(s.r)] for s in self.slicks],
             "cars": [
                 {
                     "id": c.pid,
@@ -354,6 +541,7 @@ class Track:
                     "passed": c.passed,
                     "boost": round(c.boost, 2),
                     "off": not c.on_track,
+                    "oil": c.on_oil,
                     "best": round(c.best_lap, 2) if c.best_lap else None,
                     "pos": round(self.progress(c), 3),
                 }

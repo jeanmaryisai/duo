@@ -48,6 +48,7 @@ LOCAL_APPS = [
     "apps.games.mirror",
     "apps.games.defuse",
     "apps.games.freethrow",
+    "apps.games.shootout",
     "apps.games.discs",
     "apps.games.racer",
 ]

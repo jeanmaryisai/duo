@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Concours de tirs · Duo{% endblock %}
+{% block content %}
+  <section class="stack" style="--step:.55rem">
+    <div class="row">
+      <h2 style="margin:0">Concours de tirs</h2>
+      <span class="pill mono">{{ spec.mode_label|default:match.mode }}</span>
+      <span class="pill mono hide-touch">← → viser · ↑ ↓ force · espace tirer</span>
+      <span class="pill mono show-touch">Glisse vers le haut pour tirer</span>
+      <button type="button" class="btn-ghost" data-shoot-fullscreen>Plein écran</button>
+    </div>
+
+    <div class="arena arena--court">
+      <canvas data-shoot></canvas>
+      <div class="arena-hud arena-hud--shootout" data-shoot-hud></div>
+
+      <div class="arena__veil" data-shoot-veil>
+        <strong>Échauffement…</strong>
+        <p class="muted" style="margin:0">Un instant.</p>
+      </div>
+    </div>
+
+    <details class="card card--shared">
+      <summary>Comment on joue</summary>
+      <p class="muted" style="margin:.4rem 0 0">
+        <strong>Personne n'attend personne.</strong> Vous êtes tous les deux face au
+        panier et vous tirez autant que vous voulez pendant le temps affiché. Le plus
+        de paniers gagne. Il y a juste une <strong>petite recharge</strong> après
+        chaque tir — la barre sous tes pieds — pour qu'appuyer vite ne soit pas une
+        tactique.
+      </p>
+      <p class="muted" style="margin:.4rem 0 0">
+        <strong>Un seul geste.</strong> Glisse vers le haut : la longueur donne la
+        force, l'inclinaison donne le côté. Plus tu tires fort, plus la trajectoire
+        est tendue — c'est un seul choix, pas deux. Le repère doré se pose sur le
+        plan du panier : c'est là que ton tir part, pas là où il finira.
+      </p>
+      <p class="muted" style="margin:.4rem 0 0">
+        <strong>Les ballons se cognent.</strong> Deux tirs en l'air sont deux vrais
+        ballons : sortir le sien de sa trajectoire est un coup comme un autre. C'est
+        la seule façon de vous gêner l'un l'autre, alors elle compte.
+      </p>
+      <p class="muted" style="margin:.4rem 0 0">
+        <strong>Le panier glisse</strong> dans presque tous les modes. Sans ça il n'y
+        aurait qu'une seule bonne force et le reste ne serait que de la répétition.
+        Le mode <em>Panier fixe</em> existe pour ceux qui veulent justement ça.
+      </p>
+    </details>
+  </section>
+
+  {% include "partials/chat.html" %}
+
+  <script type="module">
+    import { bootRoom } from "{% static 'js/room.js' %}";
+    import { mountShootout } from "{% static 'js/games/shootout.js' %}";
+    bootRoom({
+      stageEl: document.querySelector('[data-stage]'),
+      chatEl: document.querySelector('[data-chat-root]'),
+      you: {{ user.pk }},
+    });
+    mountShootout({
+      canvas: document.querySelector('[data-shoot]'),
+      veil: document.querySelector('[data-shoot-veil]'),
+      hud: document.querySelector('[data-shoot-hud]'),
+      fullscreen: document.querySelector('[data-shoot-fullscreen]'),
+      matchId: {{ match.id }},
+      you: {{ user.pk }},
+    });
+  </script>
+{% endblock %}

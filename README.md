@@ -1,7 +1,7 @@
 # duo
 
 Une app web à deux, pour un couple. Un fil de discussion avec des mascottes en
-pixel art, et huit jeux qui supposent que **vous êtes au téléphone ensemble**
+pixel art, et neuf jeux qui supposent que **vous êtes au téléphone ensemble**
 pendant que vous jouez.
 
 La règle autour de laquelle tout le code est construit : **l'app tient le
@@ -30,6 +30,17 @@ Quand une partie se termine, un bouton **Rejouer** apparaît là où était
 « Quitter » : même jeu, même mode, mêmes réglages. Vous pouvez appuyer tous les
 deux en même temps sans problème — le second appui rejoint la partie que le
 premier vient de créer.
+
+## Quand tu attends
+
+Dès que tu envoies quelque chose que ton duo doit répondre — un code verrouillé,
+une proposition, un tir armé, une demande d'assistance — une **barre apparaît en
+haut de la page** et te dit quoi, et depuis combien de temps. Toujours au même
+endroit, dans tous les jeux : la réponse à « est-ce que c'est parti ? » ne doit
+pas dépendre du jeu auquel tu es en train de jouer.
+
+Et si ton duo n'a pas la page ouverte, la barre passe à l'abricot et te le dit —
+parce qu'attendre quelqu'un qui a fermé l'onglet, ce n'est pas attendre.
 
 ## Ton personnage
 
@@ -62,7 +73,7 @@ chose.
 
 ---
 
-## Les huit jeux
+## Les neuf jeux
 
 ### Nombre juste — déduction
 Chacun cache un nombre, chacun essaie de trouver celui de l'autre. Tu proposes
@@ -79,6 +90,12 @@ absente. Un tour, c'est donc deux coups : tu proposes, il corrige.
 
 Chiffres ou mots, c'est le même moteur — et **tu choisis la longueur** que tu
 veux au lancement, de 3 à 8.
+
+Quand ton duo trouve, il y a un bouton **« Tout bon — c'est percé »** : une
+pression allume les quatre cases en vert, une deuxième envoie. Deux appuis au
+lieu de huit — et deux plutôt qu'un parce que ça termine la manche, et qu'un
+bouton d'un seul appui qui termine une partie est un bouton avec lequel on
+termine une partie par accident.
 
 ### Duel aérien — temps réel
 Deux avions dans un ciel qui boucle, **trois vies chacun**. Cinq cartes, avec
@@ -132,12 +149,48 @@ d'air traversent le terrain, avec des chevrons qui montrent le sens et la force.
 Le ballon n'est poussé que pendant qu'il en traverse un. Passe au-dessus, en
 dessous, ou sers-t'en.
 
-### Disques — adresse
+**Une manche, c'est deux tirs : le tien et le sien, dans exactement le même
+air.** Les couloirs ne bougent qu'une fois que vous avez tiré tous les deux, et
+l'en-tête compte les manches plutôt que les tirs. Avant, l'air était tiré au sort
+à chaque tir — ce qui pouvait donner une manche calme à l'un et une bourrasque à
+l'autre. Ce n'était pas une difficulté, c'était un tirage au sort par-dessus le
+jeu.
+
+### Concours de tirs — précision, personne n'attend
+L'autre jeu de basket, et l'inverse de Lancer franc en tout point. **Vous êtes
+tous les deux face au panier** — un vrai point de vue en profondeur, pas de
+profil — et vous tirez autant que vous voulez pendant deux minutes. Le plus de
+paniers gagne. Il y a juste une **petite recharge** après chaque tir, la barre
+sous tes pieds, pour qu'appuyer vite ne soit pas une tactique.
+
+**Les ballons se cognent.** Deux tirs en l'air sont deux vrais ballons : sortir
+le sien de sa trajectoire est un coup comme un autre. C'est la seule façon de
+vous gêner l'un l'autre, alors elle compte.
+
+**Un seul geste** : glisse vers le haut, la longueur donne la force,
+l'inclinaison donne le côté. Plus tu tires fort, plus la trajectoire est tendue —
+c'est un choix, pas deux.
+
+Et **le panier glisse** de gauche à droite dans presque tous les modes. Sans ça
+il n'y aurait qu'une seule bonne force, et les deux minutes seraient un test de
+frappe. Le mode *Panier fixe* existe pour ceux qui veulent exactement ça.
+
+### Disques — adresse, en même temps
 Ton camp est en bas, celui de ton duo en haut, séparés par un mur avec **une
 seule ouverture au centre**. Une fronde pour viser. Le premier à envoyer
-**tous** ses disques en face gagne. À chaque tour tu peux tirer un de tes disques
-**ou un des siens** — renvoyer les siens hors de ton camp est souvent le meilleur
-coup.
+**tous** ses disques en face gagne.
+
+**Vous tirez en même temps.** Ton tir s'arme et attend le sien ; quand les deux
+sont armés, les deux disques partent dans la *même* simulation et peuvent se
+rentrer dedans au milieu de la table — le coup que ni l'un ni l'autre n'aurait pu
+préparer seul. Et tu ne vois pas quel disque il a choisi avant la résolution :
+sinon ce serait un tour par tour déguisé.
+
+**Tu ne touches que ton côté du mur.** Tes disques pas encore passés, et les
+siens qui ont atterri chez toi — ceux-là comptent pour lui, alors les renvoyer de
+l'autre côté reste le meilleur coup de défense. Ce qui est au-delà du mur est
+hors de portée, et s'affiche en retrait. Ton camp est encadré d'un liseré de ta
+couleur.
 
 Cinq sortes de mobilier sur la table : les **quilles** d'acier renvoient, les
 **ressorts** de laiton renvoient *plus fort* que tu n'as tiré, les **biais**
@@ -146,10 +199,22 @@ les **poutres** bloquent, et le **sable** mange la vitesse. Le mode *L'atelier* 
 tout, la *table nue* n'a rien.
 
 ### Course — temps réel
-Deux voitures, un circuit, des plaques de turbo. Hors piste ça freine tout
+Deux voitures, **sept circuits**, des plaques de turbo. Hors piste ça freine tout
 seul, et vous pouvez vous pousser dans les virages. Les points de passage sont
 ordonnés : on ne peut pas couper. Sur téléphone : **volant à gauche, gaz et
 frein à droite**.
+
+La difficulté, c'est d'abord **la largeur de la route** : l'anneau est une
+autoroute, les épingles sont un chemin. Et il y en a un qui **se croise en son
+milieu** — Le huit — où deux fois par tour vous arrivez au même endroit par deux
+côtés différents, sans rien pouvoir faire quant au moment.
+
+Les **flaques d'huile** ne te ralentissent pas : elles te prennent ton adhérence.
+Tu gardes exactement la vitesse que tu avais et tu perds le droit de changer
+d'avis. Freine avant, pas dedans — et il y a toujours un passage propre d'un
+côté, jamais en travers de toute la route.
+
+Du sprint de trois tours à la montagne de quatorze.
 
 ---
 
@@ -165,7 +230,8 @@ apps/games/core      registre, contrat moteur, Match/MatchEvent/MatchScore,
                      harnais partagé des jeux temps réel)
 apps/games/…         un jeu = une app Django qui s'enregistre toute seule
 static/js            bus, socket, mascot, line, chat, blast, joystick, pixelpad,
-                     et un module par jeu dans games/
+                     waiting (LA barre d'attente), et un module par jeu dans
+                     games/
 templates/           base, salon, appairage, une page par jeu, partiels
 docs/                le contrat temps réel, et les idées de jeux
 ```
@@ -174,7 +240,8 @@ docs/                le contrat temps réel, et les idées de jeux
 
 Un **registre** : un jeu est une app Django qui déclare un `GameSpec` dans son
 `AppConfig.ready()`. Rien dans `core` ne connaît un jeu en particulier, et
-ajouter un neuvième jeu ne demande de toucher à `core` pour aucune raison.
+ajouter un dixième jeu ne demande de toucher à `core` pour aucune raison —
+Concours de tirs, le neuvième, n'a rien changé dedans.
 
 Un **seul chemin d'écriture** : toute action passe par
 `services.apply_action`, qui verrouille la ligne, vérifie l'appartenance,
@@ -186,17 +253,20 @@ là que sortent tous les états envoyés, et c'est donc le seul endroit où un
 secret peut fuir. C'est ce qui permet à Désamorçage d'envoyer la bombe à l'un et
 le manuel à l'autre sans code spécial ailleurs.
 
-Deux **formes de jeu**, et rien d'autre :
+Trois **formes de jeu**, et rien d'autre :
 
-- **Coup déterministe** (Lancer franc, Disques) — un tour, c'est une impulsion.
-  Le serveur simule tout et renvoie les images ; les deux navigateurs rejouent
-  les mêmes. Aucun socket propre, rien à désynchroniser.
-- **Simulation vivante** (Duel aérien, Course) — la vérité est une boucle sur le
-  serveur, à 40 Hz, avec 20 instantanés par seconde sur le fil. Le jeu ne fournit
-  que sa physique ; la boucle, la diffusion, la pause quand quelqu'un se
-  déconnecte et l'enregistrement du résultat sont partagés.
+- **Coup déterministe** (Lancer franc) — un tour, c'est une impulsion. Le serveur
+  simule tout et renvoie les images ; les deux navigateurs rejouent les mêmes.
+  Aucun socket propre, rien à désynchroniser.
+- **Manche simultanée** (Disques) — la même physique, mais les *deux* impulsions
+  partent dans une seule simulation. Chacun arme son coup, la manche se résout
+  quand le dernier est armé, et le choix de l'autre reste caché jusque-là.
+- **Simulation vivante** (Duel aérien, Course, Concours de tirs) — la vérité est
+  une boucle sur le serveur, à 40 Hz, avec 20 instantanés par seconde sur le fil.
+  Le jeu ne fournit que sa physique ; la boucle, la diffusion, la pause quand
+  quelqu'un se déconnecte et l'enregistrement du résultat sont partagés.
 
-Dans les deux cas, **un résultat n'est jamais une action que le navigateur peut
+Dans les trois cas, **un résultat n'est jamais une action que le navigateur peut
 envoyer**. Un navigateur ne peut pas se déclarer vainqueur.
 
 Le détail de chaque message qui traverse un socket est dans
@@ -229,6 +299,10 @@ make test                       # pytest
 - `chat.typing` et `presence.call` existent côté serveur, sans interface.
 - Un `Couple`, c'est exactement deux personnes. Jouer à quatre demande un vrai
   travail sur le modèle — c'est chiffré dans `docs/GAME_IDEAS.md`.
+- **Concours de tirs n'a jamais été joué à deux vraies personnes.** Il demande
+  deux navigateurs connectés en même temps, et deux onglets sur la même machine
+  partagent les cookies : le terrain a été vérifié en injectant un instantané
+  réel du serveur dans le rendu. La physique, elle, est couverte par les tests.
 - Le duel aérien et la course n'ont **jamais été testés sur deux vrais
   téléphones** : les joysticks sont codés et le CSS ne les affiche que sur écran
   tactile, mais l'essai au pouce reste à faire.

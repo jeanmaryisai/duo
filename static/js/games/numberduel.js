@@ -135,6 +135,16 @@ export function mountNumberDuel({ root, bus, socket, bootstrap }) {
     root.querySelector('[data-nd="reveal"]').hidden = !(lanes[mineId].closed && !lanes[mineId].revealed);
     root.querySelector('[data-nd="concede"]').hidden = !state.state.started || lanes[theirId].closed;
     renderAssist(state.state);
+
+    // The shared pending bar, for the two things you send and then owe an answer
+    // on. Your duo simply thinking about their guess is not one of them.
+    const votes = state.state.assist_votes || {};
+    window.duo?.waiting(
+      state.status === 'finished' ? null
+        : (lanes[mineId].locked && !lanes[theirId].locked
+          ? 'Ton nombre est verrouillé — il manque le sien'
+          : (votes[mineId] && !state.state.assist ? 'Machine assistante demandée' : null)),
+    );
   }
 
   bus.on('match.state', (state) => { if (state.id === current.id) render(state); });

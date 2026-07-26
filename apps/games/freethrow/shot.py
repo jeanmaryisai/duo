@@ -124,17 +124,24 @@ def _tunnels_for(rng: random.Random, count: int) -> tuple[Tunnel, ...]:
     return tuple(tunnels)
 
 
-def conditions_for(seed: int, index: int, *, tunnels: int = 0,
+def conditions_for(seed: int, round_index: int, *, tunnels: int = 0,
                    distances=(DISTANCES[0],)) -> Conditions:
-    """Deterministic conditions for shot number `index` of a match.
+    """Deterministic conditions for **round** number `round_index` of a match.
+
+    A round, not a shot: the two of you take the same shot from the same spot
+    through the same air, and the air only moves once you have both had your go.
+    Seeding this per shot instead — which is what it used to do — meant the
+    second shooter faced a different draw of tunnels than the first, so a round
+    could be handed to whoever happened to get the calmer one. That is not a
+    difficulty setting, it is a coin toss on top of the game.
 
     Derived from the match seed so both browsers, and any later replay, agree on
-    where the tunnels were — and so a test can reproduce a specific shot.
+    where the tunnels were — and so a test can reproduce a specific round.
     """
     # A string seed, not a tuple: `random.Random` only accepts None/int/float/
     # str/bytes, and it is the pair that has to be unique, not either half.
-    rng = random.Random(f"{seed}:{index}")
-    distance = distances[min(index // 2, len(distances) - 1)]
+    rng = random.Random(f"{seed}:{round_index}")
+    distance = distances[min(round_index, len(distances) - 1)]
     return Conditions(distance=distance, tunnels=_tunnels_for(rng, tunnels))
 
 
