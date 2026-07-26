@@ -1,43 +1,244 @@
 {% extends "base.html" %}
+{% load static %}
+{% block title %}{% if couple %}Votre duo{% else %}Entrer{% endif %} · Duo{% endblock %}
 {% block content %}
+  {% comment %}
+  This is the front door: `/` redirects straight here, because there is no
+  sign-in step to stop at. So it has to do two jobs at once — say what the app is
+  to somebody seeing it for the first time, and get the two of you paired in as
+  few taps as possible.
+  {% endcomment %}
+
+  <section class="hero">
+    <canvas class="hero__art" data-hero-art aria-hidden="true"></canvas>
+    <div class="hero__text">
+      <h1 class="hero__title">duo<span>.</span></h1>
+      <p class="hero__lead">
+        Une app à deux. Un fil, des mascottes, et huit jeux qui supposent que
+        <strong>vous êtes au téléphone ensemble</strong> pendant que vous jouez.
+      </p>
+      <p class="hero__note">
+        Aucun compte, aucun mot de passe. Un code à six lettres est la seule clé.
+      </p>
+    </div>
+  </section>
+
   {% if couple %}
     <section class="card card--shared stack">
-      <p class="eyebrow">Votre duo</p>
-      <h2>{{ couple }}</h2>
+      <p class="eyebrow" style="margin:0">Votre duo</p>
+      <h2 style="margin:0">{{ couple }}</h2>
+
       {% if couple.is_complete %}
-        <p>Vous êtes deux. Tout est prêt.</p>
+        <p style="margin:0">Vous êtes deux. Tout est prêt.</p>
+        <a class="btn btn-blend" href="{% url 'games:room' %}">Entrer dans le salon</a>
       {% else %}
-        <p>Donne ce code à ton duo, à voix haute de préférence :</p>
-        <p class="mono" style="font-size:2.4rem;letter-spacing:.35em">{{ couple.invite_code }}</p>
+        <p style="margin:0">
+          Lis ce code à ton duo — à voix haute, c'est plus rapide qu'un message.
+        </p>
+        {% comment %}
+        Split into characters so it can be read one letter at a time over the
+        phone, which is exactly how it gets used.
+        {% endcomment %}
+        <div class="codeplate" data-code="{{ couple.invite_code }}">
+          {% for char in couple.invite_code %}<b>{{ char }}</b>{% endfor %}
+        </div>
+        <div class="row">
+          <button class="btn-ghost" data-copy-code>Copier le code</button>
+          <span class="dim">Cette page s'ouvrira toute seule quand il ou elle arrivera.</span>
+        </div>
       {% endif %}
-      <form method="post"><!-- leaving is deliberate and irreversible -->
-        {% csrf_token %}
-        <input type="hidden" name="action" value="leave">
-        <button class="btn-ghost">Quitter ce duo</button>
-      </form>
+
+      {% comment %} Folded away: leaving a duo is irreversible. {% endcomment %}
+      <details>
+        <summary class="dim">Autre chose…</summary>
+        <form method="post" style="margin-top:.6rem">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="leave">
+          <button class="btn-ghost">Quitter ce duo</button>
+          <span class="dim">Sans retour : le salon et son historique disparaissent.</span>
+        </form>
+      </details>
     </section>
   {% else %}
     <div class="grid grid--games">
-      <section class="card card--one stack">
-        <h2>Créer un duo</h2>
-        <p class="muted">Tu obtiendras un code à six lettres à transmettre.</p>
+      <section class="card card--one stack door">
+        <span class="door__num">1</span>
+        <h2 style="margin:0">Ouvrir un salon</h2>
+        <p class="muted" style="margin:0">
+          Pour celui ou celle qui commence. Tu obtiens un code à six lettres à
+          lire à l'autre.
+        </p>
         <form method="post" class="stack">
           {% csrf_token %}
           <input type="hidden" name="action" value="create">
           <input type="text" name="name" placeholder="Nom du duo (facultatif)" maxlength="60">
-          <button class="btn-one">Créer</button>
+          <button class="btn-one">Ouvrir</button>
         </form>
       </section>
-      <section class="card card--two stack">
-        <h2>Rejoindre</h2>
-        <p class="muted">Entre le code que ton duo vient de te lire.</p>
-        <form method="post" class="stack">
+
+      <section class="card card--two stack door">
+        <span class="door__num">2</span>
+        <h2 style="margin:0">Rejoindre</h2>
+        <p class="muted" style="margin:0">
+          Pour l'autre. Entre le code qu'on vient de te lire.
+        </p>
+        <form method="post" class="stack" data-join>
           {% csrf_token %}
           <input type="hidden" name="action" value="join">
-          <input type="text" name="code" class="mono" placeholder="ABC234" maxlength="8" autocapitalize="characters">
+          {% comment %}
+          Six boxes rather than one field, in the same visual language as the
+          code game: a code read out loud is entered one letter at a time, and
+          the boxes are what make that obvious. The real value is assembled into
+          the hidden input on submit, so this still works with JS off — the
+          boxes are then just six inputs, and the fallback field below takes over.
+          {% endcomment %}
+          <div class="codebox" data-codebox>
+            {% for i in "123456" %}
+              <input type="text" maxlength="1" inputmode="latin" autocapitalize="characters"
+                     aria-label="Lettre {{ i }}" data-slot>
+            {% endfor %}
+          </div>
+          <input type="text" name="code" class="mono codebox__fallback" placeholder="ABC234"
+                 maxlength="8" autocapitalize="characters" aria-label="Code du duo">
           <button class="btn-two">Rejoindre</button>
         </form>
       </section>
     </div>
   {% endif %}
+
+  <script type="module">
+    import { Mascot } from "{% static 'js/mascot.js' %}";
+    import { prefersReducedMotion } from "{% static 'js/bus.js' %}";
+
+    /* --- the hero: two mascots and the line between them ------------------
+       "The line" is the app's signature ambient motion, so the front door is
+       the right place to show it. It is the only thing moving on this page. */
+    const art = document.querySelector('[data-hero-art]');
+    if (art) {
+      const ctx = art.getContext('2d');
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const PX = 4;
+      const still = prefersReducedMotion();
+      const size = () => {
+        const rect = art.getBoundingClientRect();
+        art.width = Math.max(1, Math.round(rect.width * dpr));
+        art.height = Math.max(1, Math.round(rect.height * dpr));
+        ctx.imageSmoothingEnabled = false;
+      };
+      new ResizeObserver(size).observe(art);
+      size();
+
+      const hidden = document.createElement('div');
+      hidden.style.cssText = 'position:absolute;width:120px;height:120px;left:-9999px';
+      document.body.appendChild(hidden);
+      const one = new Mascot({ root: hidden, skin: 'cat', style: 'crown', ink: '#f0426b' });
+      const two = new Mascot({ root: hidden, skin: 'fox', style: 'flower', ink: '#4fbf6a', mirrored: true });
+
+      let t = 0;
+      let last = performance.now();
+      (function frame(now) {
+        requestAnimationFrame(frame);
+        const dt = Math.min((now - last) / 1000, 0.05);
+        last = now;
+        if (!still) t += dt;
+
+        const w = art.width / dpr;
+        const h = art.height / dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+
+        const ax = w * 0.24;
+        const bx = w * 0.76;
+        const feet = h * 0.72;
+        const s = Math.min(h * 0.62, 96);
+
+        // The cable, slack and swaying. Anchored at hand height — a little over
+        // half way up each sprite — because a cable drawn from their feet reads
+        // as a skipping rope rather than as something they are holding.
+        const hands = feet - s * 0.46;
+        const sag = h * 0.085 + Math.sin(t * 1.1) * h * 0.022;
+        for (let i = 0; i <= 44; i += 1) {
+          const p = i / 44;
+          const x = ax + (bx - ax) * p;
+          const yy = hands + Math.sin(p * Math.PI) * sag;
+          ctx.fillStyle = p < 0.5 ? '#f0426b' : '#4fbf6a';
+          ctx.globalAlpha = 0.4 + Math.sin(p * Math.PI) * 0.5;
+          ctx.fillRect(Math.round(x / PX) * PX, Math.round(yy / PX) * PX, PX, PX);
+        }
+        ctx.globalAlpha = 1;
+
+        // …and a mascot at each end, breathing on their own clocks.
+        [[one, ax, -1], [two, bx, 1]].forEach(([mascot, x, side]) => {
+          const bob = Math.sin(t * 1.6 + side) * PX;
+          mascot.update(dt, { width: 120, height: 120 });
+          ctx.drawImage(mascot.canvas, Math.round(x - s / 2), Math.round(feet - s + bob), s, s);
+        });
+      })(last);
+    }
+
+    /* --- the six-box code entry ------------------------------------------ */
+    const box = document.querySelector('[data-codebox]');
+    if (box) {
+      const form = box.closest('form');
+      const hiddenField = form.querySelector('input[name="code"]');
+      const slots = [...box.querySelectorAll('[data-slot]')];
+      // With JS running, the plain field is redundant — hide it and let the
+      // boxes be the input. Without JS it is the only thing that works.
+      hiddenField.classList.add('is-replaced');
+
+      const collect = () => slots.map((s) => s.value.trim().toUpperCase()).join('');
+      slots.forEach((slot, index) => {
+        slot.addEventListener('input', () => {
+          slot.value = slot.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+          if (slot.value && index < slots.length - 1) slots[index + 1].focus();
+          hiddenField.value = collect();
+        });
+        slot.addEventListener('keydown', (event) => {
+          if (event.key === 'Backspace' && !slot.value && index > 0) slots[index - 1].focus();
+        });
+        // Pasting the whole code into any box fills them all, because that is
+        // what somebody who was sent the code by message will do.
+        slot.addEventListener('paste', (event) => {
+          const text = (event.clipboardData?.getData('text') || '')
+            .replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+          if (!text) return;
+          event.preventDefault();
+          slots.forEach((s, i) => { s.value = text[i] || ''; });
+          hiddenField.value = collect();
+          slots[Math.min(text.length, slots.length - 1)].focus();
+        });
+      });
+      form.addEventListener('submit', () => { hiddenField.value = collect(); });
+    }
+
+    /* --- waiting for your duo --------------------------------------------
+       The page says it will open by itself when they arrive, so it has to. A
+       bare socket rather than the whole room shell: all this needs is to notice
+       somebody joined the couple group and reload. */
+    {% if couple and not couple.is_complete %}
+    (() => {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      const ws = new WebSocket(`${proto}://${location.host}/ws/room/`);
+      ws.addEventListener('message', (event) => {
+        let frame;
+        try { frame = JSON.parse(event.data); } catch { return; }
+        const complete = frame.type === 'room.ready' && frame.payload?.complete;
+        if (complete || frame.type === 'presence.join') window.location.reload();
+      });
+    })();
+    {% endif %}
+
+    /* --- copying the invite code ----------------------------------------- */
+    const copy = document.querySelector('[data-copy-code]');
+    copy?.addEventListener('click', async () => {
+      const code = document.querySelector('[data-code]')?.dataset.code || '';
+      try {
+        await navigator.clipboard.writeText(code);
+        copy.textContent = 'Copié ✦';
+        setTimeout(() => { copy.textContent = 'Copier le code'; }, 1800);
+      } catch {
+        copy.textContent = code;      // no clipboard: show it to select by hand
+      }
+    });
+  </script>
 {% endblock %}

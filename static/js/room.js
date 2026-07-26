@@ -35,6 +35,31 @@ export function bootRoom({ stageEl, chatEl, you }) {
     });
   }
 
+  /* --- setup dials follow the mode -------------------------------------
+     A mode *is* a preset of the dials, so the two must never disagree. The
+     inputs are rendered empty (blank = "the mode decides", which is also the
+     no-JS answer); this fills them in with the chosen mode's values so you can
+     see what you are about to get, and change one if you want to. */
+  function mountSetupDials() {
+    const blob = document.getElementById('mode-configs');
+    if (!blob) return;
+    const configs = JSON.parse(blob.textContent);
+    document.querySelectorAll('form[data-game]').forEach((form) => {
+      const byMode = configs[form.dataset.game] || {};
+      const select = form.querySelector('select[name="mode"]');
+      const inputs = [...form.querySelectorAll('.knob input[name]')];
+      if (!select || !inputs.length) return;
+      const sync = () => {
+        const config = byMode[select.value] || {};
+        inputs.forEach((input) => {
+          if (input.name in config) input.value = config[input.name];
+        });
+      };
+      select.addEventListener('change', sync);
+      sync();
+    });
+  }
+
   /* --- live "game in progress" cards ----------------------------------- */
   function addOpenMatchCard(match) {
     const list = document.querySelector('[data-open-matches]');
@@ -139,6 +164,27 @@ export function bootRoom({ stageEl, chatEl, you }) {
   bus.on('room.incoming', (message) => line?.pulse(message.author !== you));
   bus.on('match.state', (state) => bus.emit(`match.state.${state.game}`, state));
 
+  /* --- the end of a game ------------------------------------------------
+     A match finishes over the socket, so the page that is open when it happens
+     never reloads. Swap "quitter" for "rejouer" from the state itself, which is
+     also what makes the bar correct for the player who did not land the last
+     move. */
+  const endgame = document.querySelector('[data-endgame]');
+  if (endgame) {
+    const quit = document.querySelector('[data-quit]');
+    const note = endgame.querySelector('[data-endgame-note]');
+    bus.on('match.state', (state) => {
+      if (String(state.id) !== endgame.dataset.matchId) return;
+      const over = state.status === 'finished';
+      endgame.hidden = !over;
+      if (quit) quit.hidden = over;
+      if (over && note) {
+        note.textContent = state.winner === you ? 'Tu as gagné'
+          : (state.winner ? `${names[state.winner] || 'Ton duo'} a gagné` : 'Partie terminée');
+      }
+    });
+  }
+
   document.querySelectorAll('[data-gesture]').forEach((button) => {
     button.addEventListener('click', () => {
       const name = button.dataset.gesture;
@@ -153,6 +199,7 @@ export function bootRoom({ stageEl, chatEl, you }) {
   // Blasts are page-wide, so they mount even on a page with no chat dock.
   bus.you = you;
   mountBlasts(bus);
+  mountSetupDials();
   if (chatEl) {
     mountChat({ root: chatEl, socket, bus, you, names });
     mountFloaters(bus);

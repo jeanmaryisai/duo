@@ -6,15 +6,56 @@
 
    The board is always drawn with **your** camp at the bottom. Both of you are
    holding a phone the same way up, so the alternative would be one of you
-   playing upside down. */
+   playing upside down.
+
+   Everything is drawn on a 3-unit grid and every curve is a run of blocks, not
+   an arc: the app is pixel art, and a smooth circle here would read as a bug.
+   The furniture never moves, so it is painted **once** into an offscreen layer
+   and blitted each frame — the felt has a few thousand blocks of grain in it,
+   which is fine once and far too much sixty times a second. */
 const INK = { bottom: '#f0426b', top: '#4fbf6a' };
-const FELT = '#122019';
-const CUSHION = '#33513f';
-const WALL = '#2c4636';
-const PEG = '#f2c94c';
+const C = {
+  felt: '#12261c', feltHi: '#17301f', feltLo: '#0d1c14',
+  rail: '#4a3524', railHi: '#6d4e35', railLo: '#281c12',
+  wall: '#2c4636', wallHi: '#3f6249', wallLo: '#1a2b21',
+  brass: '#f2c94c', brassHi: '#ffe9a6', brassLo: '#9c7412',
+  steel: '#7d8f84', steelHi: '#a9bcae', steelLo: '#47544c',
+  sand: '#b09566', sandHi: '#cdb184', sandLo: '#79643f',
+  chalk: 'rgba(242,237,224,.13)',
+  paper: '#f2ede0',
+  shadow: 'rgba(6,12,9,.45)',
+};
 const PX = 3;
 
 const snap = (v) => Math.round(v / PX) * PX;
+
+/** A filled circle made of pixel rows. */
+function pixelDisc(ctx, cx, cy, r, fill) {
+  ctx.fillStyle = fill;
+  for (let y = -r; y <= r; y += PX) {
+    const half = Math.sqrt(Math.max(0, r * r - y * y));
+    if (half < PX / 2) continue;
+    ctx.fillRect(snap(cx - half), snap(cy + y), snap(half * 2) || PX, PX);
+  }
+}
+
+/** …and the two-tone bevel that makes it look like an object: light catches the
+ *  top-left, the bottom-right falls into shade. */
+function bevelDisc(ctx, cx, cy, r, fill, hi, lo) {
+  pixelDisc(ctx, cx, cy, r, lo);
+  pixelDisc(ctx, cx - PX / 2, cy - PX / 2, r - PX, fill);
+  pixelDisc(ctx, cx - r * 0.34, cy - r * 0.34, r * 0.42, hi);
+}
+
+function bevelRect(ctx, x, y, w, h, fill, hi, lo) {
+  ctx.fillStyle = lo;
+  ctx.fillRect(snap(x), snap(y), snap(w), snap(h));
+  ctx.fillStyle = fill;
+  ctx.fillRect(snap(x), snap(y), snap(w) - PX, snap(h) - PX);
+  ctx.fillStyle = hi;
+  ctx.fillRect(snap(x), snap(y), snap(w) - PX, PX);
+  ctx.fillRect(snap(x), snap(y), PX, snap(h) - PX);
+}
 
 export function mountDiscs({ root, bus, socket, bootstrap }) {
   const canvas = root.querySelector('[data-dc="board"]');
@@ -39,6 +80,8 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
   let replayStart = 0;
   let replayAt = 0;
   let banner = '';
+  let pending = [];             // contacts the server reported, waiting for their frame
+  let sparks = [];              // …and the ones currently on screen
 
   function resize() {
     const rect = canvas.getBoundingClientRect();
@@ -111,6 +154,8 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
     paintReadout();
   });
 
+  const power = () => Math.min(1, Math.hypot(sling.dx, sling.dy) / (geom.h * 0.30));
+
   const fire = () => {
     if (!sling.dragging) return;
     sling.dragging = false;
@@ -120,10 +165,9 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
     if (pull < 14 || selected == null) { sling.dx = sling.dy = 0; paintReadout(); return; }
     // A sling fires *away* from the pull, like every slingshot ever.
     const angle = Math.atan2(-sling.dy, -sling.dx);
-    const power = Math.min(1, pull / (geom.h * 0.30));
     socket.send('match.action', {
       match: current.id, action: 'flick',
-      payload: { disc: selected, angle, power },
+      payload: { disc: selected, angle, power: power() },
     });
     selected = null;
     sling.dx = sling.dy = 0;
@@ -134,60 +178,172 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
   function paintReadout() {
     const pull = Math.hypot(sling.dx, sling.dy);
     if (sling.dragging && pull >= 14) {
-      els.readout.textContent = `${Math.round(Math.min(1, pull / (geom.h * 0.30)) * 100)} %`;
+      els.readout.textContent = `${Math.round(power() * 100)} %`;
     } else {
       els.readout.textContent = selected == null ? '' : 'disque choisi';
     }
   }
 
-  /* --- drawing ---------------------------------------------------------- */
-  function drawBoard() {
-    ctx.fillStyle = FELT;
-    ctx.fillRect(0, 0, geom.w, geom.h);
+  /* --- the static board, painted once ----------------------------------- */
+  let layer = null;
+  let layerKey = '';
 
-    ctx.fillStyle = CUSHION;
-    ctx.fillRect(0, 0, geom.w, geom.edge);
-    ctx.fillRect(0, geom.h - geom.edge, geom.w, geom.edge);
-    ctx.fillRect(0, 0, geom.edge, geom.h);
-    ctx.fillRect(geom.w - geom.edge, 0, geom.edge, geom.h);
+  function buildLayer() {
+    const table = current.state.table || { pegs: [], bars: [], slants: [], sand: [] };
+    const key = JSON.stringify([geom, table, current.state.you_are]);
+    if (layerKey === key && layer) return;
+    layerKey = key;
+    layer = document.createElement('canvas');
+    layer.width = geom.w;
+    layer.height = geom.h;
+    const g = layer.getContext('2d');
+    g.imageSmoothingEnabled = false;
 
-    // Your camp is tinted, so "which half am I trying to reach" is never a
-    // question you have to think about.
+    // Felt, with a woven grain: a two-block checker at very low contrast, so it
+    // reads as cloth up close and as flat green from across the room.
+    g.fillStyle = C.felt;
+    g.fillRect(0, 0, geom.w, geom.h);
+    for (let y = 0; y < geom.h; y += PX * 2) {
+      for (let x = 0; x < geom.w; x += PX * 2) {
+        const odd = ((x / PX) + (y / PX)) % 4 === 0;
+        g.fillStyle = odd ? C.feltHi : C.feltLo;
+        g.fillRect(x, y, PX, PX);
+      }
+    }
+    // …and darker toward the rails, so the middle of the table lifts.
+    const inset = geom.edge + PX;
+    for (let ring = 0; ring < 9; ring += 1) {
+      g.fillStyle = `rgba(6,14,9,${0.05 - ring * 0.005})`;
+      const p = inset + ring * PX * 2;
+      g.fillRect(p, p, geom.w - p * 2, geom.h - p * 2);
+    }
+
+    // Your camp, tinted. "Which half am I trying to reach" should never be a
+    // question you have to stop and answer. Starts *below* the wall, not at the
+    // exact midpoint: a tint edge under the wall reads as a second seam.
     const mine = current.state.you_are;
-    ctx.fillStyle = `${INK[mine] || INK.bottom}12`;
-    ctx.fillRect(0, geom.h / 2, geom.w, geom.h / 2);
+    const wallBottom = geom.wall_y + geom.wall_h / 2;
+    g.fillStyle = `${INK[mine] || INK.bottom}10`;
+    g.fillRect(0, snap(wallBottom), geom.w, geom.h - wallBottom);
 
-    // The middle wall, in two slabs with the gap between them.
-    const top = geom.wall_y - geom.wall_h / 2;
-    ctx.fillStyle = WALL;
-    ctx.fillRect(0, snap(top), snap(geom.w / 2 - geom.gap_half), snap(geom.wall_h));
-    ctx.fillRect(snap(geom.w / 2 + geom.gap_half), snap(top),
-                 snap(geom.w / 2 - geom.gap_half), snap(geom.wall_h));
-    // Two pips marking the opening.
-    ctx.fillStyle = PEG;
-    ctx.fillRect(snap(geom.w / 2 - geom.gap_half) - PX, snap(top), PX, snap(geom.wall_h));
-    ctx.fillRect(snap(geom.w / 2 + geom.gap_half), snap(top), PX, snap(geom.wall_h));
-
-    current.state.pegs.forEach((peg) => {
-      const p = view(peg.x, peg.y);
-      ctx.fillStyle = PEG;
-      ctx.fillRect(snap(p.x - peg.r), snap(p.y - peg.r), snap(peg.r * 2), snap(peg.r * 2));
-      ctx.fillStyle = FELT;
-      ctx.fillRect(snap(p.x - peg.r / 2), snap(p.y - peg.r / 2), snap(peg.r), snap(peg.r));
+    // Chalk: a baulk line across each camp and a ring around the opening, the
+    // way a real table is marked.
+    g.fillStyle = C.chalk;
+    [geom.h * 0.20, geom.h * 0.80].forEach((y) => {
+      for (let x = geom.edge; x < geom.w - geom.edge; x += PX * 3) {
+        g.fillRect(snap(x), snap(y), PX * 2, PX);
+      }
     });
+    for (let a = 0; a < Math.PI * 2; a += 0.16) {
+      g.fillRect(snap(geom.w / 2 + Math.cos(a) * geom.gap_half * 1.5),
+                 snap(geom.wall_y + Math.sin(a) * geom.gap_half * 1.5), PX, PX);
+    }
+
+    // Sand patches: stippled, so you can see it is loose rather than solid.
+    (table.sand || []).forEach((s) => {
+      const p = view(s.x, s.y);
+      pixelDisc(g, p.x, p.y, s.r, C.sandLo);
+      pixelDisc(g, p.x, p.y, s.r - PX, C.sand);
+      for (let i = 0; i < 90; i += 1) {
+        const a = (i * 2.39996);                     // golden-angle scatter
+        const rr = s.r * Math.sqrt(i / 90) * 0.92;
+        g.fillStyle = i % 3 ? C.sandHi : C.sandLo;
+        g.fillRect(snap(p.x + Math.cos(a) * rr), snap(p.y + Math.sin(a) * rr), PX, PX);
+      }
+    });
+
+    // Slanted deflectors: a thick bevelled bar rotated to the segment.
+    (table.slants || []).forEach((s) => {
+      const a = view(s.x1, s.y1);
+      const b = view(s.x2, s.y2);
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      g.save();
+      g.translate((a.x + b.x) / 2, (a.y + b.y) / 2);
+      g.rotate(angle);
+      g.fillStyle = C.shadow;
+      g.fillRect(snap(-len / 2), snap(-s.t / 2 + PX), snap(len), snap(s.t));
+      bevelRect(g, -len / 2, -s.t / 2, len, s.t, C.steel, C.steelHi, C.steelLo);
+      g.restore();
+    });
+
+    // Bars: slabs you go around.
+    (table.bars || []).forEach((b) => {
+      const p = view(b.x, b.y);
+      g.fillStyle = C.shadow;
+      g.fillRect(snap(p.x - b.w / 2), snap(p.y - b.h / 2 + PX), snap(b.w), snap(b.h));
+      bevelRect(g, p.x - b.w / 2, p.y - b.h / 2, b.w, b.h, C.rail, C.railHi, C.railLo);
+    });
+
+    // The middle wall, in two slabs with the gap between them. Built out of the
+    // same walnut as the rails rather than a darker green: it is the one thing on
+    // the board you cannot pass, and at 18 units tall a low-contrast slab simply
+    // vanished into the felt.
+    const top = geom.wall_y - geom.wall_h / 2;
+    const leftW = geom.w / 2 - geom.gap_half;
+    const rightX = geom.w / 2 + geom.gap_half;
+    // A shadow the wall casts into both camps, which is what gives it height.
+    g.fillStyle = 'rgba(4,10,7,.30)';
+    g.fillRect(0, snap(top + geom.wall_h), snap(leftW), PX * 2);
+    g.fillRect(snap(rightX), snap(top + geom.wall_h), snap(leftW), PX * 2);
+    [0, rightX].forEach((x) => {
+      bevelRect(g, x, top, leftW, geom.wall_h, C.rail, C.railHi, C.railLo);
+      // Plank lines along it, so it reads as built rather than extruded.
+      g.fillStyle = C.railLo;
+      for (let i = snap(x) + 12 * PX; i < x + leftW - PX; i += 12 * PX) {
+        g.fillRect(snap(i), snap(top) + PX, PX, snap(geom.wall_h) - 2 * PX);
+      }
+    });
+    // The mouth: darker felt between the posts, so the one way through is the
+    // most obvious thing on the board.
+    g.fillStyle = 'rgba(4,10,7,.35)';
+    g.fillRect(snap(leftW), snap(top) - PX * 2, snap(geom.gap_half * 2), snap(geom.wall_h) + PX * 4);
+    // Brass posts at each lip, standing a little proud of the wall.
+    [leftW - PX * 2, rightX].forEach((px) => {
+      bevelRect(g, px, top - PX * 2, PX * 2, geom.wall_h + PX * 4,
+                C.brass, C.brassHi, C.brassLo);
+    });
+
+    // Pegs. A live bumper wears a brass ring and a bright core; a dead one is
+    // plain steel — you should be able to tell at a glance which ones pay.
+    (table.pegs || []).forEach((peg) => {
+      const p = view(peg.x, peg.y);
+      g.fillStyle = C.shadow;
+      pixelDisc(g, p.x, p.y + PX, peg.r, C.shadow);
+      if (peg.live) {
+        bevelDisc(g, p.x, p.y, peg.r, C.brass, C.brassHi, C.brassLo);
+        pixelDisc(g, p.x, p.y, peg.r * 0.42, C.paper);
+      } else {
+        bevelDisc(g, p.x, p.y, peg.r, C.steel, C.steelHi, C.steelLo);
+        pixelDisc(g, p.x, p.y, peg.r * 0.3, C.steelLo);
+      }
+    });
+
+    // The rails last, so nothing overlaps them.
+    const e = geom.edge;
+    bevelRect(g, 0, 0, geom.w, e, C.rail, C.railHi, C.railLo);
+    bevelRect(g, 0, geom.h - e, geom.w, e, C.rail, C.railHi, C.railLo);
+    bevelRect(g, 0, 0, e, geom.h, C.rail, C.railHi, C.railLo);
+    bevelRect(g, geom.w - e, 0, e, geom.h, C.rail, C.railHi, C.railLo);
   }
 
+  /* --- moving parts ----------------------------------------------------- */
   function drawDisc(x, y, owner, highlighted) {
     const p = view(x, y);
     const r = geom.disc_r;
-    ctx.fillStyle = INK[owner] || INK.bottom;
-    ctx.fillRect(snap(p.x - r), snap(p.y - r), snap(r * 2), snap(r * 2));
-    ctx.fillStyle = 'rgba(15,24,19,.4)';
-    ctx.fillRect(snap(p.x - r / 2), snap(p.y - r / 2), snap(r), snap(r));
+    const ink = INK[owner] || INK.bottom;
+    pixelDisc(ctx, p.x + PX, p.y + PX * 1.4, r, C.shadow);
+    bevelDisc(ctx, p.x, p.y, r, ink, '#ffffff55', 'rgba(8,14,10,.55)');
+    // A ring pressed into the face, so a spinning disc still reads as a disc.
+    pixelDisc(ctx, p.x, p.y, r * 0.34, 'rgba(10,18,13,.35)');
+    pixelDisc(ctx, p.x, p.y, r * 0.2, ink);
     if (highlighted) {
-      ctx.strokeStyle = '#f2ede0';
+      ctx.strokeStyle = C.paper;
       ctx.lineWidth = PX;
-      ctx.strokeRect(snap(p.x - r) - PX, snap(p.y - r) - PX, snap(r * 2) + 2 * PX, snap(r * 2) + 2 * PX);
+      ctx.setLineDash([PX * 2, PX * 2]);
+      ctx.strokeRect(snap(p.x - r) - PX, snap(p.y - r) - PX,
+                     snap(r * 2) + 2 * PX, snap(r * 2) + 2 * PX);
+      ctx.setLineDash([]);
     }
   }
 
@@ -196,23 +352,75 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
     if (!disc) return;
     const from = view(disc.x, disc.y);
     const pullEnd = view(disc.x + sling.dx, disc.y + sling.dy);
-    const shotEnd = view(disc.x - sling.dx * 1.4, disc.y - sling.dy * 1.4);
+    const shotEnd = view(disc.x - sling.dx * 1.55, disc.y - sling.dy * 1.55);
+    const p = power();
 
-    // The elastic you are pulling…
-    ctx.strokeStyle = 'rgba(242,237,224,.5)';
+    // Two elastic arms anchored either side of the disc, like a real sling.
+    const perp = Math.atan2(pullEnd.y - from.y, pullEnd.x - from.x) + Math.PI / 2;
+    const arm = geom.disc_r * 1.5;
+    ctx.strokeStyle = 'rgba(242,237,224,.55)';
     ctx.lineWidth = PX;
     ctx.beginPath();
-    ctx.moveTo(from.x, from.y);
-    ctx.lineTo(pullEnd.x, pullEnd.y);
+    [1, -1].forEach((side) => {
+      ctx.moveTo(from.x + Math.cos(perp) * arm * side, from.y + Math.sin(perp) * arm * side);
+      ctx.lineTo(pullEnd.x, pullEnd.y);
+    });
     ctx.stroke();
-    // …and the way it will go, dotted, so the sling is not a mystery.
-    ctx.fillStyle = PEG;
-    const steps = 14;
+
+    // Where it will go, as a dotted line that fades out — the sling should never
+    // be a mystery, but it must not promise a rebound it cannot predict either.
+    const steps = 18;
     for (let i = 1; i <= steps; i += 1) {
       const t = i / steps;
+      ctx.fillStyle = `rgba(242,201,76,${0.85 - t * 0.6})`;
       ctx.fillRect(snap(from.x + (shotEnd.x - from.x) * t),
                    snap(from.y + (shotEnd.y - from.y) * t), PX, PX);
     }
+
+    // Power, as a ring filling around the disc.
+    const arc = Math.PI * 2 * p;
+    ctx.strokeStyle = p > 0.85 ? INK.bottom : C.brass;
+    ctx.lineWidth = PX;
+    ctx.beginPath();
+    ctx.arc(from.x, from.y, geom.disc_r + PX * 2.5, -Math.PI / 2, -Math.PI / 2 + arc);
+    ctx.stroke();
+  }
+
+  function drawSparks() {
+    // Each contact waits for the frame the server says it happened on.
+    while (pending.length && pending[0].f <= replayAt) {
+      sparks.push({ ...pending.shift(), life: 1 });
+    }
+    sparks = sparks.filter((s) => s.life > 0);
+    sparks.forEach((s) => {
+      const p = view(s.x, s.y);
+      const spread = (1 - s.life) * 16 + 4;
+      const tone = s.kind === 'bumper' ? C.brassHi
+        : (s.kind === 'slant' || s.kind === 'bar' ? C.steelHi : C.paper);
+      ctx.fillStyle = tone;
+      for (let i = 0; i < 6; i += 1) {
+        const a = i * 1.047 + s.life * 3;
+        ctx.globalAlpha = s.life;
+        ctx.fillRect(snap(p.x + Math.cos(a) * spread), snap(p.y + Math.sin(a) * spread), PX, PX);
+      }
+      ctx.globalAlpha = 1;
+      s.life -= 0.06;
+    });
+  }
+
+  function drawBanner() {
+    if (!banner) return;
+    const won = banner === 'GAGNÉ';
+    ctx.font = `${9 * PX}px "Press Start 2P", monospace`;
+    ctx.textAlign = 'center';
+    const w = ctx.measureText(banner).width + PX * 10;
+    const y = geom.h * 0.5 - 22 * PX;
+    bevelRect(ctx, geom.w / 2 - w / 2, y - PX * 9, w, PX * 14,
+              won ? C.brass : C.wall, won ? C.brassHi : C.wallHi,
+              won ? C.brassLo : C.wallLo);
+    ctx.fillStyle = won ? '#2b2100' : C.paper;
+    ctx.fillText(banner, geom.w / 2, y + PX * 1.5);
+    ctx.textAlign = 'left';
   }
 
   function frame(now) {
@@ -220,7 +428,8 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
     const scale = canvas.width / geom.w;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    drawBoard();
+    buildLayer();
+    ctx.drawImage(layer, 0, 0);
 
     if (replay) {
       replayAt = Math.floor((now - replayStart) / FRAME_MS);
@@ -237,12 +446,8 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
       if (sling.dragging) drawSling();
     }
 
-    if (banner) {
-      ctx.fillStyle = '#f2ede0';
-      ctx.font = `${9 * PX}px "Press Start 2P", monospace`;
-      ctx.textAlign = 'center';
-      ctx.fillText(banner, geom.w / 2, geom.h * 0.5 - 12 * PX);
-    }
+    drawSparks();
+    drawBanner();
   }
   requestAnimationFrame(frame);
 
@@ -283,6 +488,12 @@ export function mountDiscs({ root, bus, socket, bootstrap }) {
       replay = { ...last, owners };
       replayStart = performance.now();
       replayAt = 0;
+      sparks = [];
+      // Queued in frame order; drawSparks releases each one when the replay
+      // reaches the frame the server stamped it with.
+      pending = (last.events || [])
+        .map((e) => ({ x: e.x, y: e.y, kind: e.t, f: e.f || 0 }))
+        .sort((a, b) => a.f - b.f);
     }
     banner = finished ? (state.state.winner === state.you ? 'GAGNÉ' : 'PERDU') : '';
   }

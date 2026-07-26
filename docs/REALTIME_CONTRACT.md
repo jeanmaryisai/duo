@@ -63,6 +63,7 @@ Unknown types are ignored silently.
 | `match.state` | full redacted state, see below | **per user** |
 | `match.open` | `{id, game, name, mode, created_by, url}` | couple |
 | `match.closed` | `{id, by}` | couple — somebody quit; the match row is **gone** |
+| `match.open` | see above | also fired by a **rematch**, which is how the partner who did not press "Rejouer" learns where the new game is |
 | `match.error` | `{match, message}` | the actor only |
 
 ### `room.ready` bootstrap
@@ -116,6 +117,41 @@ The games that lean hardest on this, and what they hide:
 | `mirror` | the original, except during a **timed look**: when the window closes the cells stop being sent. The copier's work in progress is never sent to the person being copied — only a count |
 | `defuse` | the bomb from the reader and the manual from the holder, per module, until it is solved or the bomb goes off |
 | `discs`, `freethrow`, `racer`, `skyduel` | nothing — both partners watch the same board |
+
+Two shapes inside `state` are worth spelling out because the client draws
+straight from them:
+
+`discs` sends its furniture as `table`, and every contact its simulation
+reported carries the **replay frame it happened on**:
+
+```jsonc
+"table": {
+  "pegs":   [ { "x", "y", "r", "live" } ],   // live = a bumper: returns more than it took
+  "bars":   [ { "x", "y", "w", "h" } ],      // axis-aligned slabs
+  "slants": [ { "x1", "y1", "x2", "y2", "t" } ],
+  "sand":   [ { "x", "y", "r" } ]            // eats speed, does not bounce
+},
+"last": { "frames": [...], "order": [...],
+          "events": [ { "t": "peg|bumper|bar|slant|clack", "x", "y",
+                        "f": 12 } ] }        // ← the frame, so a spark fires *when* it happened
+```
+
+Without `f` the only honest thing a client can do is not draw the contacts at
+all: the list arrives whole, and forty sparks at frame zero is a lie about what
+the shot did.
+
+`mirror`'s per-lane `result` is a mark sheet, not a percentage:
+
+```jsonc
+"result": { "points": 7, "max": 12, "score": 58,
+            "exact": 3, "near": 1, "missed": 2, "spilled": 1, "ink": 6,
+            "wrong": [ … ],   // ringed apricot
+            "half": [ … ] }   // …of which these are ringed butter: right pixel, wrong paint
+```
+
+`score` (points as a percentage of the best possible) is what decides the round,
+never `points` — the two drawings rarely use the same amount of paint, so raw
+points would reward whoever was handed the fuller drawing.
 
 ### `match.open`
 

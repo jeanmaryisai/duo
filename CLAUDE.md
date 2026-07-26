@@ -60,21 +60,35 @@ judging step — because there is nothing left to audit.
 6. **A game's `options` are the setup whitelist.** `core/views.py::_config_from`
    writes only keys the game declared, clamped to the declared range — a
    hand-made POST cannot invent a config that makes a match unfinishable.
+   Corollary, learned the hard way: a dial in the room form is rendered
+   **blank**, because a dial carrying its own default posts that value and
+   silently overwrites the *mode* the player chose (picking "Flash" and getting
+   the standard board). Blank means "the mode decides"; `room.js::mountSetupDials`
+   then fills the dials in from the selected mode so they stay honest.
 7. **One open match per couple.** `create_match` refuses a second; leaving is a
    forfeit that deletes the row (`abandon_match`) and announces `match.closed`
-   so nobody is left on a dead page.
-8. **All custom JS animation must gate on `prefers-reduced-motion`.** The line
+   so nobody is left on a dead page. `rematch` is the one sanctioned way to go
+   round again, and it is **idempotent** — both partners are looking at the same
+   final board with the same button on it, so both will press it.
+8. **A board with furniture on it owes the player three guarantees**, all
+   asserted in `tests/test_discs.py` because breaking one only shows up
+   mid-game: it is mirror-symmetric about the middle wall (you shoot from
+   opposite ends), nothing sits in the starting rows (how many discs you each
+   get is a dial, so dodging "the columns for four" is not enough), and nothing
+   narrows the one opening. Furniture may make a shot *harder*; a board where
+   some disc has no route across is not hard, it is unwinnable.
+9. **All custom JS animation must gate on `prefers-reduced-motion`.** The line
    (`static/js/line.js`) and mascots (`static/js/mascot.js`) drive motion by
    direct style mutation inside a `requestAnimationFrame` loop, which a CSS
    `@media (prefers-reduced-motion)` block cannot touch — the JS has to check
    it itself (shared helper in `static/js/bus.js`).
-9. **"The line" is the primary ambient-motion device.** Everything else should
+10. **"The line" is the primary ambient-motion device.** Everything else should
    move because a player did something. The mascot's idle blink is a
    deliberate, reduced-motion-gated exception.
-10. **Nothing reaches another couple's data.** `get_active_couple(user)` /
+11. **Nothing reaches another couple's data.** `get_active_couple(user)` /
    `require_membership` derive the couple from the session player server-side,
    never from client-supplied IDs.
-11. **Two inks mean "whose", never "how good".** Raspberry and leaf identify
+12. **Two inks mean "whose", never "how good".** Raspberry and leaf identify
     the two players everywhere in the app. Game feedback uses shades of its own
     — the `.case` strip's green is deliberately *not* `--ink-two` — so the
     colour system keeps carrying one meaning.

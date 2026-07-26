@@ -31,11 +31,20 @@ DISC_R = 19.0
 PEG_R = 13.0
 
 FRICTION = 1.05              # velocity decay per second
+SAND_FRICTION = 5.2          # …inside a sand patch, which is the point of one
 STOP_SPEED = 9.0             # below this a disc is considered at rest
 MAX_LAUNCH = 1250.0
+#: Nothing may ever exceed this, bumpers included. At 1250 units/s a disc
+#: advances 10.4 units per 1/120 s step — comfortably less than its own 19-unit
+#: radius, which is the only reason it cannot tunnel through the middle wall. A
+#: bumper that added energy without this clamp would eventually shoot one
+#: straight through the board.
+MAX_SPEED = MAX_LAUNCH
 DISC_BOUNCE = 0.94
 PEG_BOUNCE = 0.88
+BUMPER_KICK = 1.45           # a bumper gives back *more* than it took
 CUSHION_BOUNCE = 0.82
+SLANT_BOUNCE = 0.90
 
 STEP = 1 / 120
 FRAME_EVERY = 4              # 30 frames a second on the wire
@@ -48,9 +57,77 @@ TOP = "top"
 
 @dataclass
 class Peg:
+    """A round bumper. `kick` above 1 makes it a live bumper: it returns more
+    speed than it received, which turns a lucky graze into a real shot."""
     x: float
     y: float
     r: float = PEG_R
+    kick: float = 1.0
+
+    @property
+    def live(self) -> bool:
+        return self.kick > 1.0
+
+
+@dataclass
+class Bar:
+    """An axis-aligned slab you have to go around. Where a peg deflects, a bar
+    blocks — it is what makes part of the board genuinely unreachable from some
+    angles, and therefore what makes choosing an angle interesting."""
+    x: float                 # centre
+    y: float
+    w: float
+    h: float
+
+    @property
+    def hw(self) -> float:
+        return self.w / 2
+
+    @property
+    def hh(self) -> float:
+        return self.h / 2
+
+
+@dataclass
+class Slant:
+    """A diagonal deflector: a thick line segment at any angle.
+
+    The one obstacle that can send a disc somewhere it was not pointed. Pegs
+    and cushions only ever reflect about an axis or a radius, so without these
+    the whole board answers to "aim straighter".
+    """
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    t: float = 11.0          # thickness
+
+    def closest(self, x: float, y: float) -> tuple[float, float]:
+        dx, dy = self.x2 - self.x1, self.y2 - self.y1
+        length2 = dx * dx + dy * dy
+        if length2 < 1e-9:
+            return self.x1, self.y1
+        t = ((x - self.x1) * dx + (y - self.y1) * dy) / length2
+        t = max(0.0, min(1.0, t))
+        return self.x1 + dx * t, self.y1 + dy * t
+
+
+@dataclass
+class Sand:
+    """A patch that eats speed instead of bouncing. Crossing one costs you the
+    shot; going around costs you the angle."""
+    x: float
+    y: float
+    r: float = 52.0
+
+
+@dataclass
+class Table:
+    """Everything fixed on the board. `Table()` is the bare one."""
+    pegs: list[Peg] = field(default_factory=list)
+    bars: list[Bar] = field(default_factory=list)
+    slants: list[Slant] = field(default_factory=list)
+    sand: list[Sand] = field(default_factory=list)
 
 
 @dataclass
@@ -66,30 +143,103 @@ class Disc:
         return math.hypot(self.vx, self.vy) > STOP_SPEED
 
 
-def pegs(layout: str = "classique") -> list[Peg]:
-    """Bumpers. They are what makes the gap reachable from an angle — on a bare
-    board the only shot would be straight up the middle."""
-    if layout == "nu":
-        return []
-    if layout == "couloir":
+def layout(name: str = "classique") -> Table:
+    """The furniture, by layout name.
+
+    Three rules hold for every layout, and all three are asserted in the tests
+    because breaking any of them only shows up mid-game:
+
+    1. **Mirror-symmetric about the middle wall.** The two of you shoot from
+       opposite ends, so an asymmetric board hands one player an easier game.
+    2. **Nothing in the starting rows** (`H * 0.20` and `H * 0.80`). Discs are
+       spread evenly across those two rows, and how many there are is a dial —
+       so dodging "the columns for four discs" is not enough. An obstacle
+       overlapping a disc at setup makes the most obvious first shot in the game
+       bounce straight back, which reads as the board being broken.
+    3. **Nothing narrows the opening.** Obstacles near the wall keep their inner
+       ends outside the gap's span, so they add ways to reach it rather than
+       taking the only one away.
+    """
+    if name == "nu":
+        return Table()
+
+    if name == "couloir":
         # Two funnels pointing at the gap: kinder, and good for a first game.
-        return [
-            Peg(W * 0.5 - 150, WALL_Y - 120), Peg(W * 0.5 + 150, WALL_Y - 120),
-            Peg(W * 0.5 - 150, WALL_Y + 120), Peg(W * 0.5 + 150, WALL_Y + 120),
-            Peg(W * 0.5, H * 0.20, 18), Peg(W * 0.5, H * 0.80, 18),
-        ]
-    # Deliberately off the columns the discs start on (0.2/0.4/0.6/0.8 of the
-    # width for four discs): a peg sitting directly above a disc would make the
-    # most obvious first shot in the game bounce straight back, which reads as
-    # the board being broken rather than as an obstacle.
-    return [
-        Peg(W * 0.30, H * 0.22), Peg(W * 0.70, H * 0.22),
-        Peg(W * 0.50, H * 0.32, 17),
-        Peg(W * 0.15, H * 0.40), Peg(W * 0.85, H * 0.40),
-        Peg(W * 0.15, H * 0.60), Peg(W * 0.85, H * 0.60),
-        Peg(W * 0.50, H * 0.68, 17),
-        Peg(W * 0.30, H * 0.78), Peg(W * 0.70, H * 0.78),
-    ]
+        return Table(
+            pegs=[
+                Peg(W * 0.5, H * 0.28, 18), Peg(W * 0.5, H * 0.72, 18),
+            ],
+            slants=[
+                # Long diagonals that gather a sloppy shot back toward the
+                # opening. Inner ends at 0.36/0.64 of the width — just outside
+                # the gap, so they never pinch it.
+                Slant(W * 0.14, WALL_Y - 172, W * 0.36, WALL_Y - 62),
+                Slant(W * 0.86, WALL_Y - 172, W * 0.64, WALL_Y - 62),
+                Slant(W * 0.14, WALL_Y + 172, W * 0.36, WALL_Y + 62),
+                Slant(W * 0.86, WALL_Y + 172, W * 0.64, WALL_Y + 62),
+            ],
+        )
+
+    if name == "atelier":
+        # The complicated one: bars to go around, live bumpers to use, sand to
+        # avoid, and slants that turn the long way round into a real option.
+        return Table(
+            pegs=[
+                # Live bumpers flanking the approach — clip one on purpose and
+                # it fires you at the gap harder than you pulled.
+                Peg(W * 0.36, WALL_Y - 96, 15, kick=BUMPER_KICK),
+                Peg(W * 0.64, WALL_Y - 96, 15, kick=BUMPER_KICK),
+                Peg(W * 0.36, WALL_Y + 96, 15, kick=BUMPER_KICK),
+                Peg(W * 0.64, WALL_Y + 96, 15, kick=BUMPER_KICK),
+                # Flanking the sand, so the straight line home costs you your
+                # speed and going around it costs you a bounce. Kept clear of the
+                # bars' x-span: an obstacle sitting inside another obstacle reads
+                # as a rendering fault, whatever the physics does with it.
+                Peg(W * 0.38, H * 0.325, 14), Peg(W * 0.62, H * 0.325, 14),
+                Peg(W * 0.38, H * 0.675, 14), Peg(W * 0.62, H * 0.675, 14),
+            ],
+            bars=[
+                # Shoulders well outside the gap: the middle stays open, but the
+                # cushions no longer give you a free run at it.
+                Bar(W * 0.22, WALL_Y - 168, 140, 16),
+                Bar(W * 0.78, WALL_Y - 168, 140, 16),
+                Bar(W * 0.22, WALL_Y + 168, 140, 16),
+                Bar(W * 0.78, WALL_Y + 168, 140, 16),
+            ],
+            slants=[
+                Slant(W * 0.06, H * 0.44, W * 0.28, H * 0.375),
+                Slant(W * 0.94, H * 0.44, W * 0.72, H * 0.375),
+                Slant(W * 0.06, H * 0.56, W * 0.28, H * 0.625),
+                Slant(W * 0.94, H * 0.56, W * 0.72, H * 0.625),
+            ],
+            sand=[
+                # Dead centre of each camp: the lazy straight line home is the
+                # one route that costs you your speed.
+                Sand(W * 0.50, H * 0.325, 46),
+                Sand(W * 0.50, H * 0.675, 46),
+            ],
+        )
+
+    return Table(
+        pegs=[
+            Peg(W * 0.30, H * 0.26), Peg(W * 0.70, H * 0.26),
+            Peg(W * 0.50, H * 0.34, 17),
+            Peg(W * 0.15, H * 0.40), Peg(W * 0.85, H * 0.40),
+            Peg(W * 0.15, H * 0.60), Peg(W * 0.85, H * 0.60),
+            Peg(W * 0.50, H * 0.66, 17),
+            Peg(W * 0.30, H * 0.74), Peg(W * 0.70, H * 0.74),
+        ],
+        slants=[
+            # Diagonals leaning in toward the gap from the cushions. A bank shot
+            # off one of these is the cleanest way through, and it is the shot
+            # worth learning. Inner ends sit outside the opening, so the straight
+            # thread up the middle is still there for anyone who can find it.
+            Slant(W * 0.12, WALL_Y - 132, W * 0.36, WALL_Y - 46),
+            Slant(W * 0.88, WALL_Y - 132, W * 0.64, WALL_Y - 46),
+            Slant(W * 0.12, WALL_Y + 132, W * 0.36, WALL_Y + 46),
+            Slant(W * 0.88, WALL_Y + 132, W * 0.64, WALL_Y + 46),
+        ],
+    )
 
 
 def starting_discs(per_player: int) -> list[Disc]:
@@ -193,8 +343,28 @@ def _bounce_middle(disc: Disc) -> None:
         return
 
 
-def _bounce_pegs(disc: Disc, table: list[Peg], events: list) -> None:
-    for peg in table:
+def _clamp_speed(disc: Disc) -> None:
+    """No disc may ever go faster than a full-power launch.
+
+    Live bumpers add energy, so without this a couple of lucky hits in a row
+    would put a disc above the speed the step size can contain and it would pass
+    straight through the middle wall.
+    """
+    speed = math.hypot(disc.vx, disc.vy)
+    if speed > MAX_SPEED:
+        scale = MAX_SPEED / speed
+        disc.vx *= scale
+        disc.vy *= scale
+
+
+def _reflect(disc: Disc, nx: float, ny: float, bounce: float) -> None:
+    dot = disc.vx * nx + disc.vy * ny
+    disc.vx = (disc.vx - 2 * dot * nx) * bounce
+    disc.vy = (disc.vy - 2 * dot * ny) * bounce
+
+
+def _bounce_pegs(disc: Disc, pegs: list[Peg], events: list) -> None:
+    for peg in pegs:
         dx, dy = disc.x - peg.x, disc.y - peg.y
         dist = math.hypot(dx, dy)
         limit = DISC_R + peg.r
@@ -205,10 +375,60 @@ def _bounce_pegs(disc: Disc, table: list[Peg], events: list) -> None:
         nx, ny = dx / dist, dy / dist
         disc.x = peg.x + nx * limit
         disc.y = peg.y + ny * limit
-        dot = disc.vx * nx + disc.vy * ny
-        disc.vx = (disc.vx - 2 * dot * nx) * PEG_BOUNCE
-        disc.vy = (disc.vy - 2 * dot * ny) * PEG_BOUNCE
-        events.append({"t": "peg", "x": round(peg.x, 1), "y": round(peg.y, 1)})
+        _reflect(disc, nx, ny, PEG_BOUNCE * peg.kick)
+        _clamp_speed(disc)
+        events.append({"t": "bumper" if peg.live else "peg",
+                       "x": round(peg.x, 1), "y": round(peg.y, 1)})
+
+
+def _bounce_bars(disc: Disc, bars: list[Bar], events: list) -> None:
+    """A slab: push out along whichever axis is least buried, reflect that one.
+
+    Same rule as the middle wall's faces, which is deliberate — a bar is a
+    short piece of wall, and a disc clipping the end of one should slide off
+    sideways rather than stop dead.
+    """
+    for bar in bars:
+        dx = disc.x - bar.x
+        dy = disc.y - bar.y
+        overlap_x = bar.hw + DISC_R - abs(dx)
+        overlap_y = bar.hh + DISC_R - abs(dy)
+        if overlap_x <= 0 or overlap_y <= 0:
+            continue
+        if overlap_x < overlap_y:
+            side = 1.0 if dx >= 0 else -1.0
+            disc.x = bar.x + side * (bar.hw + DISC_R)
+            disc.vx = side * abs(disc.vx) * CUSHION_BOUNCE
+        else:
+            side = 1.0 if dy >= 0 else -1.0
+            disc.y = bar.y + side * (bar.hh + DISC_R)
+            disc.vy = side * abs(disc.vy) * CUSHION_BOUNCE
+        events.append({"t": "bar", "x": round(disc.x, 1), "y": round(disc.y, 1)})
+
+
+def _bounce_slants(disc: Disc, slants: list[Slant], events: list) -> None:
+    for slant in slants:
+        cx, cy = slant.closest(disc.x, disc.y)
+        dx, dy = disc.x - cx, disc.y - cy
+        dist = math.hypot(dx, dy)
+        limit = DISC_R + slant.t / 2
+        if dist >= limit:
+            continue
+        if dist < 1e-6:
+            # Dead centre on the segment: push out along its normal rather than
+            # picking an arbitrary direction and risking a disc stuck inside.
+            ex, ey = slant.x2 - slant.x1, slant.y2 - slant.y1
+            length = math.hypot(ex, ey) or 1.0
+            dx, dy, dist = -ey / length, ex / length, 1.0
+        nx, ny = dx / dist, dy / dist
+        disc.x = cx + nx * limit
+        disc.y = cy + ny * limit
+        _reflect(disc, nx, ny, SLANT_BOUNCE)
+        events.append({"t": "slant", "x": round(disc.x, 1), "y": round(disc.y, 1)})
+
+
+def _in_sand(disc: Disc, patches: list[Sand]) -> bool:
+    return any(math.hypot(disc.x - s.x, disc.y - s.y) <= s.r for s in patches)
 
 
 def _collide_discs(discs: list[Disc], events: list) -> None:
@@ -241,7 +461,7 @@ def _collide_discs(discs: list[Disc], events: list) -> None:
                            "y": round(a.y + ny * DISC_R, 1)})
 
 
-def simulate(discs: list[Disc], table: list[Peg]) -> dict:
+def simulate(discs: list[Disc], table: Table) -> dict:
     """Run the board until everything stops. Returns frames plus what happened."""
     frames: list[list[int]] = []
     events: list[dict] = []
@@ -256,11 +476,14 @@ def simulate(discs: list[Disc], table: list[Peg]) -> dict:
         frames.append(row)
 
     snapshot()
+    slow = math.exp(-SAND_FRICTION * STEP)
+    decay = math.exp(-FRICTION * STEP)
     while time < MAX_TIME and any(d.moving() for d in discs):
-        decay = math.exp(-FRICTION * STEP)
+        before = len(events)
         for disc in discs:
-            disc.vx *= decay
-            disc.vy *= decay
+            drag = slow if _in_sand(disc, table.sand) else decay
+            disc.vx *= drag
+            disc.vy *= drag
             if not disc.moving():
                 disc.vx = disc.vy = 0.0
                 continue
@@ -268,11 +491,19 @@ def simulate(discs: list[Disc], table: list[Peg]) -> dict:
             disc.y += disc.vy * STEP
             _bounce_cushions(disc)
             _bounce_middle(disc)
-            _bounce_pegs(disc, table, events)
+            _bounce_bars(disc, table.bars, events)
+            _bounce_slants(disc, table.slants, events)
+            _bounce_pegs(disc, table.pegs, events)
         _collide_discs(discs, events)
 
         time += STEP
         steps += 1
+        # Stamp this step's contacts with the replay frame they belong to, so the
+        # client can spark a struck peg *when* it is struck. Without it the only
+        # honest option is not to draw them at all: the events arrive as a bare
+        # list and forty of them at frame zero is a lie about what happened.
+        for event in events[before:]:
+            event["f"] = steps // FRAME_EVERY
         if steps % FRAME_EVERY == 0:
             snapshot()
 
@@ -280,6 +511,17 @@ def simulate(discs: list[Disc], table: list[Peg]) -> dict:
         disc.vx = disc.vy = 0.0
     snapshot()
     return {"frames": frames, "events": events[:40], "seconds": round(time, 2)}
+
+
+def dump_table(table: Table) -> dict:
+    """The furniture, for the client to draw. Nothing here is secret."""
+    return {
+        "pegs": [{"x": p.x, "y": p.y, "r": p.r, "live": p.live} for p in table.pegs],
+        "bars": [{"x": b.x, "y": b.y, "w": b.w, "h": b.h} for b in table.bars],
+        "slants": [{"x1": s.x1, "y1": s.y1, "x2": s.x2, "y2": s.y2, "t": s.t}
+                   for s in table.slants],
+        "sand": [{"x": s.x, "y": s.y, "r": s.r} for s in table.sand],
+    }
 
 
 # --- (de)serialisation ------------------------------------------------------

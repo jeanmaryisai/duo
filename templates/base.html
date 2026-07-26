@@ -28,12 +28,29 @@
   Leaving a game is a forfeit that erases it, so it is a deliberate button on
   the page rather than something that happens when you wander off.
   {% endcomment %}
-  {% if match and match.is_open %}
-    <form class="shell quit" method="post" action="{% url 'games:leave' match.id %}">
+  {% if match %}
+    {% comment %}
+    Both bars are rendered up front and swapped by room.js when the state says
+    the game is over: a game ends over the websocket, with no page load to hang
+    a server-side decision on.
+    {% endcomment %}
+    <form class="shell quit" data-quit method="post" action="{% url 'games:leave' match.id %}"
+          {% if not match.is_open %}hidden{% endif %}>
       {% csrf_token %}
       <button class="btn-ghost" data-leave>Quitter la partie</button>
       <span class="dim">Quitter, c'est abandonner : la partie se termine et disparaît.</span>
     </form>
+
+    <div class="shell endgame" data-endgame data-match-id="{{ match.id }}"
+         {% if match.is_open %}hidden{% endif %}>
+      <strong data-endgame-note>Partie terminée</strong>
+      <form method="post" action="{% url 'games:again' match.id %}">
+        {% csrf_token %}
+        <button class="btn-blend">Rejouer</button>
+      </form>
+      <a class="btn-ghost" href="{% url 'games:room' %}">Retour au salon</a>
+      <span class="dim">Rejouer relance le même jeu, avec les mêmes réglages.</span>
+    </div>
   {% endif %}
 
   <main class="shell stack">{% block content %}{% endblock %}</main>

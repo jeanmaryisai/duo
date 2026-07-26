@@ -13,15 +13,68 @@ import { isTouchDevice, mountStick } from '../joystick.js';
 const W = 1600;
 const H = 900;
 const INK = ['#f0426b', '#4fbf6a'];
-const GRASS = '#152219';
-const TARMAC = '#2a3b31';
-const KERB_A = '#f2ede0';
-const KERB_B = '#e03131';
-const PAD = '#f2c94c';
+const C = {
+  grass: '#14251a', grassHi: '#1c3122', grassLo: '#0e1a12',
+  gravel: '#5b5240', gravelHi: '#7a6e55',
+  // Asphalt is deliberately a *grey*, not a darker green: on a green infield a
+  // green-tinted track had almost no edge, and the edge of the track is the one
+  // thing a driver has to be able to see without thinking.
+  tarmac: '#414a45', tarmacLo: '#333b37', racingLine: '#4e5852',
+  edge: '#f2ede0',
+  kerbA: '#f2ede0', kerbB: '#e03131',
+  pad: '#f2c94c', padHi: '#ffe9a6',
+  steel: '#8d9c92', steelLo: '#4e5a52',
+  rubber: '#141c17',
+  glass: '#0f1813',
+  flame: '#ff9f43',
+  shadow: 'rgba(4,10,7,.45)',
+};
+const PAD = C.pad;
+const KERB_A = C.kerbA;
 const PX = 4;
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const snap = (v) => Math.round(v / PX) * PX;
+
+/** The inward normal at point `i` of a closed polyline. */
+function normalAt(line, i) {
+  const a = line[(i - 1 + line.length) % line.length];
+  const b = line[(i + 1) % line.length];
+  const tx = b[0] - a[0];
+  const ty = b[1] - a[1];
+  const len = Math.hypot(tx, ty) || 1;
+  return [-ty / len, tx / len];
+}
+
+/** Walk a closed polyline and emit `{x, y, nx, ny}` every `step` units.
+ *
+ *  The circuit the server sends is a **coarse** ring — two dozen points for the
+ *  whole lap. Anything drawn once per point (kerbs, edge lines, gravel) came out
+ *  as two dozen scattered dots instead of a continuous edge, so everything with
+ *  a rhythm to it is laid out along this instead.
+ */
+function densify(line, step) {
+  const out = [];
+  for (let i = 0; i < line.length; i += 1) {
+    const a = line[i];
+    const b = line[(i + 1) % line.length];
+    const [anx, any] = normalAt(line, i);
+    const [bnx, bny] = normalAt(line, (i + 1) % line.length);
+    const span = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const n = Math.max(1, Math.round(span / step));
+    for (let k = 0; k < n; k += 1) {
+      const t = k / n;
+      // Normals lerped across the segment, then renormalised, so the kerb hugs
+      // the corner instead of stepping at each vertex.
+      let nx = anx + (bnx - anx) * t;
+      let ny = any + (bny - any) * t;
+      const len = Math.hypot(nx, ny) || 1;
+      nx /= len; ny /= len;
+      out.push({ x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, nx, ny });
+    }
+  }
+  return out;
+}
 
 export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, rotate }) {
   const ctx = canvas.getContext('2d');
@@ -231,70 +284,220 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
     });
   }
 
-  /* --- drawing ---------------------------------------------------------- */
-  function drawTrack(state) {
-    ctx.fillStyle = GRASS;
-    ctx.fillRect(0, 0, W, H);
+  /* --- the circuit, painted once ----------------------------------------- */
+  //  `line`, `checkpoints` and `pads` ride along on every tick but never change
+  //  during a race, and the scenery is thousands of blocks of grass and kerbing.
+  //  Painted into an offscreen layer once and blitted each frame.
+  let ground = null;
+  let groundKey = '';
+
+  function buildGround(state) {
+    const key = `${state.track}:${state.half}:${state.line.length}`;
+    if (groundKey === key && ground) return;
+    groundKey = key;
+    ground = document.createElement('canvas');
+    ground.width = W;
+    ground.height = H;
+    const g = ground.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    const line = state.line;
+
+    // Infield: mown stripes, then tufts scattered on top. The stripes are what
+    // make speed readable in the corners, where the track fills the screen and
+    // there is nothing else passing by.
+    g.fillStyle = C.grass;
+    g.fillRect(0, 0, W, H);
+    for (let x = 0; x < W; x += 26 * PX) {
+      g.fillStyle = C.grassHi;
+      g.globalAlpha = 0.5;
+      g.fillRect(x, 0, 13 * PX, H);
+    }
+    g.globalAlpha = 1;
+    for (let i = 0; i < 1400; i += 1) {
+      const x = (i * 269) % W;
+      const y = (i * 733 + (i % 7) * 91) % H;
+      g.fillStyle = i % 3 ? C.grassLo : C.grassHi;
+      g.fillRect(snap(x), snap(y), PX, PX);
+    }
+
+    // A gravel trap around the whole circuit: the run-off you land in when you
+    // miss, drawn a little wider than the track so going off *looks* like going
+    // off rather than like driving on green.
+    const ribbon = (width, style, alpha = 1) => {
+      g.globalAlpha = alpha;
+      g.lineJoin = 'round';
+      g.lineCap = 'round';
+      g.strokeStyle = style;
+      g.lineWidth = width;
+      g.beginPath();
+      g.moveTo(line[0][0], line[0][1]);
+      line.slice(1).forEach(([x, y]) => g.lineTo(x, y));
+      g.closePath();
+      g.stroke();
+      g.globalAlpha = 1;
+    };
+    // One dense sample every 6 units, shared by the gravel, the kerbs, the edge
+    // lines and the asphalt patchwork.
+    const ring = densify(line, 6);
+
+    ribbon(state.half * 2 + 22 * PX, C.gravel);
+    ring.forEach((p, i) => {
+      [1, -1].forEach((side) => {
+        const d = state.half + (2 + ((i * 37) % 9)) * PX;
+        g.fillStyle = i % 3 ? C.gravelHi : C.gravel;
+        g.fillRect(snap(p.x + p.nx * d * side), snap(p.y + p.ny * d * side), PX, PX);
+      });
+    });
 
     // The tarmac is the centre line drawn as one very thick stroke — the same
-    // definition the server uses for "on the track", so what you see is
-    // exactly what the simulation checks.
-    const line = state.line;
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = TARMAC;
-    ctx.lineWidth = state.half * 2;
-    ctx.beginPath();
-    ctx.moveTo(line[0][0], line[0][1]);
-    line.slice(1).forEach(([x, y]) => ctx.lineTo(x, y));
-    ctx.closePath();
-    ctx.stroke();
+    // definition the server uses for "on the track", so what you see is exactly
+    // what the simulation checks. Then a worn racing line down the middle.
+    ribbon(state.half * 2, C.tarmacLo);
+    ribbon(state.half * 2 - 3 * PX, C.tarmac);
+    ribbon(state.half * 0.55, C.racingLine, 0.6);
+    // Patchwork in the asphalt, so it is not a flat slab of colour.
+    g.globalAlpha = 0.45;
+    ring.forEach((p, i) => {
+      for (let k = 0; k < 3; k += 1) {
+        const d = ((((i * 53 + k * 191) % 100) / 100) - 0.5) * 2 * (state.half - 4 * PX);
+        g.fillStyle = (i + k) % 2 ? C.tarmacLo : C.racingLine;
+        g.fillRect(snap(p.x + p.nx * d), snap(p.y + p.ny * d), PX, PX);
+      }
+    });
+    g.globalAlpha = 1;
 
-    // Kerb dashes along the edge, alternating, so speed is readable.
-    line.forEach(([x, y], index) => {
-      ctx.fillStyle = index % 2 ? KERB_A : KERB_B;
-      ctx.fillRect(snap(x) - PX, snap(y) - PX, 2 * PX, 2 * PX);
+    // Kerbs on the **edges**, offset out along each normal, with a white edge
+    // line just inside them. Red and white in runs, which is what a kerb
+    // actually looks like and what makes the rhythm of a corner readable at
+    // speed — the one cue that tells you how fast you are going.
+    ring.forEach((p, i) => {
+      const band = Math.floor(i / 5) % 2;
+      [1, -1].forEach((side) => {
+        g.fillStyle = band ? C.kerbA : C.kerbB;
+        g.fillRect(snap(p.x + p.nx * state.half * side) - PX,
+                   snap(p.y + p.ny * state.half * side) - PX, 3 * PX, 3 * PX);
+        g.fillStyle = 'rgba(242,237,224,.45)';
+        g.fillRect(snap(p.x + p.nx * (state.half - 4 * PX) * side),
+                   snap(p.y + p.ny * (state.half - 4 * PX) * side), PX, PX);
+      });
+    });
+
+    // Boost pads: a plate with chevrons pointing the way you are meant to cross
+    // it, rotated to the track. A pad you can take backwards is a pad that
+    // looks like a decoration.
+    state.pads.forEach(([x, y]) => {
+      let best = 0;
+      let bestD = Infinity;
+      line.forEach((p, i) => {
+        const d = (p[0] - x) ** 2 + (p[1] - y) ** 2;
+        if (d < bestD) { bestD = d; best = i; }
+      });
+      const ahead = line[(best + 1) % line.length];
+      const angle = Math.atan2(ahead[1] - line[best][1], ahead[0] - line[best][0]);
+      g.save();
+      g.translate(snap(x), snap(y));
+      g.rotate(angle);
+      g.fillStyle = C.shadow;
+      g.fillRect(-8 * PX, -5 * PX + PX, 16 * PX, 10 * PX);
+      g.fillStyle = C.pad;
+      g.fillRect(-8 * PX, -5 * PX, 16 * PX, 10 * PX);
+      g.fillStyle = C.padHi;
+      g.fillRect(-8 * PX, -5 * PX, 16 * PX, PX);
+      g.fillStyle = C.rubber;
+      for (let c = 0; c < 3; c += 1) {
+        const cx = -6 * PX + c * 5 * PX;
+        for (let i = 0; i < 4; i += 1) {
+          g.fillRect(cx + i * PX, -4 * PX + i * PX, PX, PX);
+          g.fillRect(cx + i * PX, 3 * PX - i * PX, PX, PX);
+        }
+      }
+      g.restore();
     });
 
     // Start line: a checkered bar laid *across* the track, so it has to be
     // rotated to the track's heading — drawn axis-aligned it would run parallel
-    // to the racing line anywhere the circuit is not horizontal.
+    // to the racing line anywhere the circuit is not horizontal. Plus a gantry
+    // over it, which is what makes the start read as the start.
     const [sx, sy] = state.checkpoints[0];
-    const [nx, ny] = line[1];
-    ctx.save();
-    ctx.translate(sx, sy);
-    ctx.rotate(Math.atan2(ny - sy, nx - sx));
+    const [nx2, ny2] = line[1];
+    g.save();
+    g.translate(sx, sy);
+    g.rotate(Math.atan2(ny2 - sy, nx2 - sx));
     const squares = Math.ceil(state.half / (5 * PX));
     for (let i = -squares; i < squares; i += 1) {
-      ctx.fillStyle = i % 2 ? KERB_A : '#111a15';
-      ctx.fillRect(-4 * PX, i * 5 * PX, 8 * PX, 5 * PX);
+      for (let j = 0; j < 2; j += 1) {
+        g.fillStyle = (i + j) % 2 ? C.kerbA : '#111a15';
+        g.fillRect(-4 * PX + j * 4 * PX, i * 5 * PX, 4 * PX, 5 * PX);
+      }
     }
-    ctx.restore();
-
-    state.pads.forEach(([x, y]) => {
-      ctx.fillStyle = PAD;
-      ctx.fillRect(snap(x - 6 * PX), snap(y - 3 * PX), 12 * PX, 6 * PX);
-      ctx.fillStyle = GRASS;
-      ctx.fillRect(snap(x - 2 * PX), snap(y - PX), 4 * PX, 2 * PX);
+    // The gantry: two posts and a beam with three lights.
+    [-1, 1].forEach((side) => {
+      g.fillStyle = C.steelLo;
+      g.fillRect(-2 * PX, side * (state.half + 2 * PX), 4 * PX, side * 8 * PX);
+      g.fillStyle = C.steel;
+      g.fillRect(-2 * PX, side * (state.half + 2 * PX), 2 * PX, side * 8 * PX);
     });
+    g.fillStyle = C.steel;
+    g.fillRect(-3 * PX, -state.half - 3 * PX, 2 * PX, (state.half + 3 * PX) * 2);
+    [-1, 0, 1].forEach((slot, i) => {
+      g.fillStyle = [C.kerbB, C.pad, '#4fbf6a'][i];
+      g.fillRect(-3 * PX, slot * 8 * PX - 2 * PX, 2 * PX, 4 * PX);
+    });
+    g.restore();
   }
 
-  function drawCar(car, ink, boosting) {
+  /** A car, from above: shadow, four tyres, a body with a nose and a rear wing,
+   *  a cockpit, and flames out the back when the turbo is lit. */
+  function drawCar(car, ink, boosting, off) {
     ctx.save();
     ctx.translate(snap(car.x), snap(car.y));
     ctx.rotate(car.a);
+
+    ctx.fillStyle = C.shadow;
+    ctx.fillRect(-5 * PX + PX, -3 * PX + PX, 11 * PX, 6 * PX);
+
     if (boosting) {
-      ctx.fillStyle = PAD;
-      ctx.fillRect(-6 * PX, -PX, 2 * PX, 2 * PX);
+      // Two tongues of flame, flickering on the frame clock.
+      const flick = (performance.now() / 60) % 2 < 1 ? 0 : PX;
+      ctx.fillStyle = C.flame;
+      ctx.fillRect(-7 * PX - flick, -2 * PX, 2 * PX + flick, PX);
+      ctx.fillRect(-7 * PX - flick, PX, 2 * PX + flick, PX);
+      ctx.fillStyle = C.padHi;
+      ctx.fillRect(-6 * PX, -2 * PX, PX, PX);
+      ctx.fillRect(-6 * PX, PX, PX, PX);
     }
+
+    // Tyres first, so the body sits over them.
+    ctx.fillStyle = C.rubber;
+    [[-3, -4], [-3, 3], [3, -4], [3, 3]].forEach(([tx, ty]) => {
+      ctx.fillRect(tx * PX, ty * PX, 2 * PX, PX * 1.5);
+    });
+
     ctx.fillStyle = ink;
-    ctx.fillRect(-4 * PX, -2 * PX, 8 * PX, 4 * PX);   // body
-    ctx.fillStyle = '#0f1813';
-    ctx.fillRect(-PX, -2 * PX, 3 * PX, 4 * PX);        // cockpit
+    ctx.fillRect(-5 * PX, -2 * PX, 10 * PX, 4 * PX);      // body
+    ctx.fillRect(5 * PX, -PX, 2 * PX, 2 * PX);            // nose
+    ctx.fillRect(-6 * PX, -3 * PX, PX * 1.5, 6 * PX);     // rear wing
+    ctx.fillStyle = 'rgba(255,255,255,.22)';
+    ctx.fillRect(-5 * PX, -2 * PX, 10 * PX, PX);          // top highlight
+    ctx.fillStyle = C.glass;
+    ctx.fillRect(-PX, -PX * 1.5, 3 * PX, 3 * PX);         // cockpit
     ctx.fillStyle = ink;
-    ctx.fillRect(3 * PX, -3 * PX, 2 * PX, PX);         // front wing
-    ctx.fillRect(3 * PX, 2 * PX, 2 * PX, PX);
+    ctx.fillRect(4 * PX, -3 * PX, 2 * PX, PX);            // front wing
+    ctx.fillRect(4 * PX, 2 * PX, 2 * PX, PX);
     ctx.restore();
+
+    if (off) {
+      // A puff of dust while a car is off the tarmac, so the penalty is visible
+      // on the other person's screen too, not only in your own HUD.
+      ctx.fillStyle = C.gravelHi;
+      ctx.globalAlpha = 0.5;
+      for (let i = 0; i < 4; i += 1) {
+        const a = Math.random() * Math.PI * 2;
+        ctx.fillRect(snap(car.x + Math.cos(a) * 7 * PX),
+                     snap(car.y + Math.sin(a) * 7 * PX), PX, PX);
+      }
+      ctx.globalAlpha = 1;
+    }
   }
 
   function draw(now) {
@@ -305,7 +508,8 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
     const scale = canvas.width / W;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    drawTrack(next);
+    buildGround(next);
+    ctx.drawImage(ground, 0, 0);
 
     next.cars.forEach((car, index) => {
       const before = prev?.cars[index] || car;
@@ -315,7 +519,7 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
         // A car never wraps, so a plain angle lerp is safe except across ±π.
         a: Math.abs(car.a - before.a) > Math.PI ? car.a : lerp(before.a, car.a, t),
       };
-      drawCar(view, INK[index % INK.length], car.boost > 0);
+      drawCar(view, INK[index % INK.length], car.boost > 0, car.off);
     });
 
     for (let i = particles.length - 1; i >= 0; i -= 1) {

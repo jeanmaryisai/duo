@@ -9,7 +9,7 @@ from apps.couples.services import get_active_couple
 from .engine import ActionError
 from .models import Match
 from .registry import registry
-from .services import abandon_match, apply_action, create_match, state_for
+from .services import abandon_match, apply_action, create_match, rematch, state_for
 
 
 def room(request):
@@ -23,6 +23,12 @@ def room(request):
             "games": registry.all(),
             "open_matches": Match.objects.for_couple(couple).live().select_related("created_by"),
             "recent": Match.objects.for_couple(couple).filter(status="finished")[:6],
+            # What each mode sets, so the setup dials can follow the mode you
+            # pick instead of quietly overriding it — see room.js::mountSetupDials.
+            "mode_configs": {
+                spec.slug: {mode.slug: mode.config for mode in spec.modes}
+                for spec in registry.all()
+            },
         },
     )
 
@@ -86,6 +92,18 @@ def leave(request, match_id):
     except Match.DoesNotExist:
         pass  # already gone; the room is where they wanted to end up anyway
     return redirect("games:room")
+
+
+@require_POST
+def again(request, match_id):
+    """Rematch: the same game with the same dials, straight off the final board."""
+    try:
+        match = rematch(match_id, request.user)
+    except Match.DoesNotExist:
+        return redirect("games:room")
+    except ActionError as exc:
+        return render(request, "games/error.html", {"message": str(exc)}, status=400)
+    return redirect("games:match", match_id=match.pk)
 
 
 @require_POST

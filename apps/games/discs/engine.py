@@ -16,7 +16,7 @@ from apps.games.core.engine import ActionError, BaseEngine, Event, Outcome, acti
 from apps.games.core.registry import GameSpec
 
 from . import board as physics
-from .modes import MODES
+from .modes import MODES, OPTIONS
 
 
 class DiscsEngine(BaseEngine):
@@ -46,8 +46,8 @@ class DiscsEngine(BaseEngine):
         except KeyError as exc:
             raise ActionError("Tu n'as pas de camp dans cette partie.") from exc
 
-    def _table(self, match):
-        return physics.pegs(match.config.get("layout", "classique"))
+    def _table(self, match) -> physics.Table:
+        return physics.layout(match.config.get("layout", "classique"))
 
     # --- actions ----------------------------------------------------------
     @action("flick")
@@ -121,7 +121,7 @@ class DiscsEngine(BaseEngine):
             "you_are": camps.get(str(viewer.pk)),
             "discs": [{"id": d.id, "owner": d.owner, "x": d.x, "y": d.y,
                        "camp": physics.camp_of(d)} for d in discs],
-            "pegs": [{"x": p.x, "y": p.y, "r": p.r} for p in self._table(match)],
+            "table": physics.dump_table(self._table(match)),
             "scored": {uid: physics.scored(discs, camp) for uid, camp in camps.items()},
             "per_player": int(match.config.get("discs", 4)),
             "shots": match.state["shots"],
@@ -153,5 +153,6 @@ SPEC = GameSpec(
     engine=DiscsEngine,
     template="games/discs.html",
     modes=MODES,
+    options=OPTIONS,
     order=70,
 )

@@ -330,6 +330,22 @@ ul[id^="id_"] label, div[id^="id_"] label {
 .case--near  { background: var(--blend); border-color: var(--blend); color: #2b2100; }
 .case--absent { color: var(--dim); }
 
+/* Miroir's mark sheet: 2 for the right pixel in the right paint, 1 for the
+   right pixel alone, −1 for paint spilled on an empty case. The two "found it"
+   tallies reuse the same green and butter as the case strip above, and the
+   reveal rings the grid in the matching colours. */
+.tallies p { margin: 0.15rem 0; }
+.tally {
+  font-family: var(--mono);
+  padding: 0 0.28rem;
+  border-radius: 4px;
+  background: var(--bark);
+  color: var(--paper);
+}
+.tally--exact { background: #3ea55c; color: #04180b; }
+.tally--near  { background: var(--blend); color: #2b2100; }
+.tally--spill { background: var(--ink-one); color: #2b0010; }
+
 .secret-word {
   font-family: var(--mono);
   font-size: 1.6rem;
@@ -488,6 +504,141 @@ input.worded {
    competing with it. */
 .quit { display: flex; align-items: center; gap: 0.7rem; margin-bottom: 0.4rem; }
 .quit .dim { font-size: 0.78rem; }
+
+/* ==========================================================================
+   The front door. `/` redirects here, so this page has to say what the app is
+   and pair you in as few taps as possible. Two mascots and the cable between
+   them do the saying — the line is the app's signature, so it belongs here.
+   ========================================================================== */
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  align-items: center;
+  gap: 1.2rem;
+  margin-bottom: 0.4rem;
+  padding: 1.1rem 1.2rem;
+  background:
+    radial-gradient(120% 140% at 12% 0%, rgba(242,201,76,.09), transparent 58%),
+    var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  position: relative;
+  overflow: hidden;
+}
+/* A dotted rule of pixels along the top edge, cut from the two inks. */
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 4px;
+  background: repeating-linear-gradient(90deg,
+    var(--ink-one) 0 8px, transparent 8px 16px,
+    var(--ink-two) 16px 24px, transparent 24px 32px);
+  opacity: 0.55;
+}
+.hero__art { width: 100%; height: clamp(140px, 22vw, 210px); display: block; }
+.hero__title {
+  font-family: var(--display);
+  font-size: clamp(2.6rem, 9vw, 4.4rem);
+  line-height: 0.9;
+  margin: 0;
+  letter-spacing: -0.03em;
+}
+.hero__title span { color: var(--blend); }
+.hero__lead { margin: 0.5rem 0 0; font-size: 1.02rem; }
+.hero__note { margin: 0.5rem 0 0; color: var(--dim); font-size: 0.85rem; }
+@media (max-width: 720px) {
+  /* The art goes below the words: on a phone the sentence is what matters. */
+  .hero { grid-template-columns: 1fr; }
+  .hero__art { order: 2; height: 130px; }
+}
+
+/* The two ways in, numbered — one of you opens, the other joins, and which is
+   which is the only thing anybody needs to work out on this page. */
+.door { position: relative; padding-top: 1.5rem; }
+.door__num {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.8rem;
+  font-family: var(--display);
+  font-size: 2.6rem;
+  line-height: 1;
+  color: var(--edge);
+}
+
+/* The invite code, one character per plate: it gets read out loud a letter at a
+   time, so it is set out that way. */
+.codeplate { display: flex; gap: 0.35rem; flex-wrap: wrap; margin: 0; }
+.codeplate b {
+  font-family: var(--mono);
+  font-size: clamp(1.5rem, 7vw, 2.4rem);
+  line-height: 1;
+  padding: 0.4rem 0.55rem;
+  color: var(--blend);
+  background: var(--ink-deep);
+  border: 2px solid var(--blend-deep);
+}
+
+/* …and its mirror image on the joining side. */
+.codebox { display: flex; gap: 0.35rem; }
+.codebox input {
+  width: 2.6rem;
+  height: 3rem;
+  padding: 0;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 1.5rem;
+  text-transform: uppercase;
+  border-radius: 0;              /* pixel art has no round corners */
+}
+.codebox input:focus { outline: 2px solid var(--ink-two); outline-offset: 1px; }
+/* Hidden only once the boxes above are working. With JS off this plain field is
+   the one that submits, so it must not be display:none in the stylesheet. */
+.codebox__fallback.is-replaced { position: absolute; left: -9999px; }
+
+/* The end of a game: swapped in for `.quit` by room.js when the state says the
+   match is finished, so the way back out is the same place the way out was. */
+.endgame {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.4rem;
+  padding: 0.6rem 0.8rem;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-left: 4px solid var(--blend);
+  border-radius: 12px;
+}
+.endgame strong { font-family: var(--display); font-size: 0.74rem; color: var(--blend); }
+.endgame form { margin: 0; }
+.endgame .dim { font-size: 0.78rem; }
+@media (max-width: 560px) {
+  /* The note is the first thing to go — the two buttons are the point. */
+  .endgame .dim { display: none; }
+}
+
+/* Setup, folded away. Eight games each listing every dial they own turned the
+   room into a wall of number inputs; the default card is now one line and a
+   button, and the dials are one tap away for the game you actually picked. */
+.knobs { margin: 0; }
+.knobs > summary {
+  cursor: pointer;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.3rem 0;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.knobs > summary:hover { color: var(--paper); }
+.knobs > summary .dim { text-transform: none; letter-spacing: 0.02em; font-size: 0.72rem; }
+.knobs[open] > summary { color: var(--blend); margin-bottom: 0.2rem; }
+.knobs[open] { border-top: 1px dashed var(--edge); padding-top: 0.2rem; }
 
 /* A per-game setup dial (word length, board size, paint budget…). */
 .knob { display: grid; gap: 0.2rem; margin: 0.5rem 0; }

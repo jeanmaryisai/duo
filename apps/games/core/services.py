@@ -130,6 +130,30 @@ def apply_system_result(match_id: int, score: dict, winner: int | None) -> Outco
 
 
 @transaction.atomic
+def rematch(match_id: int, user) -> Match:
+    """Play that again — same game, same mode, same dials.
+
+    Written to be idempotent on purpose. Both of you are looking at the same
+    finished board with the same button on it, so both of you will press it,
+    usually within a second of each other. Whoever lands first creates the
+    match; the second press finds it and joins, instead of colliding with the
+    one-game-at-a-time rule and showing an error to the slower thumb.
+
+    The finished match is left alone. It is the record of what happened.
+    """
+    old = Match.objects.select_for_update().select_related("couple").get(pk=match_id)
+    require_membership(user, old.couple)
+    if old.is_open:
+        raise ActionError("Cette partie n'est pas terminée.")
+
+    # Same game already running: that is your duo's press, not a conflict.
+    live = Match.objects.for_couple(old.couple).live().filter(game=old.game).first()
+    if live is not None:
+        return live
+    return create_match(old.couple, user, old.game, old.mode, dict(old.config))
+
+
+@transaction.atomic
 def abandon_match(match_id: int, user) -> None:
     """Leave a game. It ends for both of you, and it is erased.
 

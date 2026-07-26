@@ -35,22 +35,39 @@
         <article class="card {% cycle 'card--one' 'card--two' 'card--shared' %} game-card">
           <h3>{{ spec.name }}</h3>
           <p>{{ spec.tagline }}</p>
-          <form method="post" action="{% url 'games:start' spec.slug %}">
+          <form method="post" action="{% url 'games:start' spec.slug %}" data-game="{{ spec.slug }}">
             {% csrf_token %}
-            <select name="mode" aria-label="Mode de jeu">
-              {% for mode in spec.modes %}<option value="{{ mode.slug }}">{{ mode.label }} — {{ mode.description }}</option>{% endfor %}
-            </select>
             {% comment %}
-            A game's own declared options — the setup form accepts nothing else,
-            so this list is also the whitelist (see core/views.py::_config_from).
+            Folded away by default. A closed <details> still hides nothing from
+            the POST — its fields submit their values exactly as if it were open —
+            so the tidy card and the fully-configured one are the same form, and
+            "Lancer" straight away means "with the defaults".
+
+            The dials start *empty*, on purpose. A dial carrying its own default
+            would post that value and quietly overwrite the mode you picked —
+            choosing "Flash" and getting the standard board. Empty means "the
+            mode decides" (core/views.py skips blanks); room.js then fills them
+            in with the chosen mode's values so you can see and adjust them.
+
+            The options are a game's own declared knobs; the setup form accepts
+            nothing else, so that list is also the whitelist (core/views.py).
             {% endcomment %}
-            {% for option in spec.options %}
+            <details class="knobs">
+              <summary>Réglages<span class="dim">{{ spec.modes|length }} mode{{ spec.modes|length|pluralize }}{% if spec.options %} · {{ spec.options|length }} réglage{{ spec.options|length|pluralize }}{% endif %}</span></summary>
               <label class="knob">
-                <span>{{ option.label }}{% if option.help %} <em>{{ option.help }}</em>{% endif %}</span>
-                <input type="number" name="{{ option.key }}" value="{{ option.default }}"
-                       min="{{ option.minimum }}" max="{{ option.maximum }}" inputmode="numeric">
+                <span>Mode</span>
+                <select name="mode" aria-label="Mode de jeu">
+                  {% for mode in spec.modes %}<option value="{{ mode.slug }}">{{ mode.label }} — {{ mode.description }}</option>{% endfor %}
+                </select>
               </label>
-            {% endfor %}
+              {% for option in spec.options %}
+                <label class="knob">
+                  <span>{{ option.label }}{% if option.help %} <em>{{ option.help }}</em>{% endif %}</span>
+                  <input type="number" name="{{ option.key }}" placeholder="{{ option.default }}"
+                         min="{{ option.minimum }}" max="{{ option.maximum }}" inputmode="numeric">
+                </label>
+              {% endfor %}
+            </details>
             <button data-start-game {% if not couple.is_complete %}disabled{% endif %}>Lancer</button>
           </form>
         </article>
@@ -64,6 +81,7 @@
 
   {% include "partials/chat.html" %}
 
+  {{ mode_configs|json_script:"mode-configs" }}
   <script type="module">
     import { bootRoom } from "{% static 'js/room.js' %}";
     bootRoom({

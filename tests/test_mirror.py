@@ -82,19 +82,53 @@ def test_booleans_are_not_colours():
 
 def test_a_perfect_copy_scores_a_hundred():
     original = drawing(0, 1, 5)
-    assert compare(original, list(original))["score"] == 100
-    assert compare(original, list(original))["wrong"] == []
+    result = compare(original, list(original))
+    assert result["score"] == 100
+    assert result["wrong"] == []
+    assert (result["points"], result["max"]) == (6, 6), "three cases, two points each"
 
 
-def test_shape_ignores_the_cases_both_left_empty():
-    """A near-blank canvas must not score 90% just for being blank in the right
-    places — `shape` is the honest number for a sparse drawing."""
-    original = drawing(0)
-    copy = drawing(1)
+def test_the_right_pixel_in_the_wrong_colour_is_worth_one_point():
+    original = drawing(0, 1)          # two cases, colour 1
+    copy = blank(SIZE)
+    copy[0] = 1                       # right place, right colour  -> 2
+    copy[1] = 2                       # right place, wrong colour  -> 1
     result = compare(original, copy)
-    assert result["score"] > result["shape"]
-    assert result["shape"] == 0
-    assert result["wrong"] == [0, 1]
+    assert (result["exact"], result["near"], result["missed"]) == (1, 1, 0)
+    assert (result["points"], result["max"]) == (3, 4)
+    assert result["half"] == [1], "the near miss is marked apart from the errors"
+
+
+def test_a_blank_canvas_scores_nothing():
+    """Cases correctly left empty are worth nothing. Paying for them would hand
+    a blank canvas most of the marks, since the budget keeps drawings sparse."""
+    original = drawing(0)
+    result = compare(original, blank(SIZE))
+    assert (result["points"], result["score"]) == (0, 0)
+    assert result["missed"] == 1
+
+
+def test_a_spilled_pixel_costs_a_point():
+    original = drawing(0)
+    copy = drawing(0, 1)              # the right case, plus one invented
+    result = compare(original, copy)
+    assert result["spilled"] == 1
+    assert (result["points"], result["max"]) == (1, 2), "2 for the hit, −1 for the spill"
+    assert result["wrong"] == [1]
+
+
+def test_spraying_the_canvas_loses_to_a_careful_copy():
+    """The reason a spill costs anything at all. A case covered in the wrong
+    colour still banks a point, so without a penalty the strongest move in the
+    game would be to paint everything you can afford."""
+    original = drawing(3, 4, 5)
+    spray = [1] * (SIZE * SIZE)
+    careful = blank(SIZE)
+    careful[3] = original[3]           # two of the three, exactly right
+    careful[4] = original[4]
+
+    assert compare(original, spray)["points"] == 0
+    assert compare(original, careful)["points"] == 4
 
 
 # --- flow -------------------------------------------------------------------

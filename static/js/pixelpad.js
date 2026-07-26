@@ -40,6 +40,7 @@ export class PixelPad {
     this.cells = new Array(size * size).fill(0);
     this.color = 1;
     this.wrong = null;      // indices to circle after a reveal
+    this.half = null;       // …of which these are worth a point: right pixel, wrong paint
     this.ghost = null;      // a second grid drawn faintly underneath
 
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -131,9 +132,10 @@ export class PixelPad {
   }
 
   /** After a reveal: the original underneath, the mistakes ringed. */
-  reveal({ ghost = null, wrong = null } = {}) {
+  reveal({ ghost = null, wrong = null, half = null } = {}) {
     this.ghost = ghost;
     this.wrong = wrong;
+    this.half = half;
     this.draw();
   }
 
@@ -168,14 +170,20 @@ export class PixelPad {
       ctx.stroke();
     }
 
-    if (this.wrong) {
-      ctx.strokeStyle = '#ff9f43';
-      ctx.lineWidth = 2;
-      this.wrong.forEach((index) => {
+    // Two rings, because two of those cases are not the same kind of miss: a
+    // case where you found the pixel but not the paint still scored a point,
+    // and ringing it like an outright error would misreport your own score.
+    if (this.wrong || this.half) {
+      const half = new Set(this.half || []);
+      const ring = (index, colour) => {
         const col = index % size;
         const row = Math.floor(index / size);
+        ctx.strokeStyle = colour;
         ctx.strokeRect(gutter + col * cell + 1, gutter + row * cell + 1, cell - 2, cell - 2);
-      });
+      };
+      ctx.lineWidth = 2;
+      (this.wrong || []).forEach((index) => { if (!half.has(index)) ring(index, '#ff9f43'); });
+      half.forEach((index) => ring(index, '#f2c94c'));
     }
 
     if (this.labels) this._paintLabels(side);

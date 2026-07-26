@@ -26,6 +26,11 @@ que le serveur refuse de créer une partie pour un duo d'une personne.
 ou la quitter — et quitter, c'est abandonner : la partie se termine, disparaît,
 et ton duo est prévenu tout de suite.
 
+Quand une partie se termine, un bouton **Rejouer** apparaît là où était
+« Quitter » : même jeu, même mode, mêmes réglages. Vous pouvez appuyer tous les
+deux en même temps sans problème — le second appui rejoint la partie que le
+premier vient de créer.
+
 ## Ton personnage
 
 Une mascotte, dessinée pixel par pixel dans un canvas : **6 animaux** (chat,
@@ -98,6 +103,14 @@ tu verrouilles. Ton duo a droit à un **coup d'œil de quelques secondes** sur t
 dessin — après ça il disparaît, et il doit le refaire de mémoire. À la fin, les
 deux dessins se superposent et ses erreurs sont cerclées.
 
+**Les points**, par case du dessin original : **2** si elle est au bon endroit
+*et* de la bonne couleur, **1** si tu as trouvé le bon pixel mais pas la bonne
+peinture, **−1** pour une case peinte là où il n'y avait rien. Les cases vides
+laissées vides ne valent rien — sinon un tableau blanc aurait déjà la moitié des
+points. Et le −1 n'est pas de la décoration : sans lui, peindre tout ce que ton
+budget permet serait le meilleur coup du jeu, puisqu'une case couverte de la
+mauvaise couleur rapporte quand même un point.
+
 Tout est réglable au lancement : résolution, couleurs, peinture, durée et
 nombre de coups d'œil.
 
@@ -121,10 +134,16 @@ dessous, ou sers-t'en.
 
 ### Disques — adresse
 Ton camp est en bas, celui de ton duo en haut, séparés par un mur avec **une
-seule ouverture au centre**. Une fronde pour viser, des quilles pour faire
-rebondir. Le premier à envoyer **tous** ses disques en face gagne. À chaque
-tour tu peux tirer un de tes disques **ou un des siens** — renvoyer les siens
-hors de ton camp est souvent le meilleur coup.
+seule ouverture au centre**. Une fronde pour viser. Le premier à envoyer
+**tous** ses disques en face gagne. À chaque tour tu peux tirer un de tes disques
+**ou un des siens** — renvoyer les siens hors de ton camp est souvent le meilleur
+coup.
+
+Cinq sortes de mobilier sur la table : les **quilles** d'acier renvoient, les
+**ressorts** de laiton renvoient *plus fort* que tu n'as tiré, les **biais**
+dévient de travers (la seule chose qui envoie un disque là où il ne visait pas),
+les **poutres** bloquent, et le **sable** mange la vitesse. Le mode *L'atelier* a
+tout, la *table nue* n'a rien.
 
 ### Course — temps réel
 Deux voitures, un circuit, des plaques de turbo. Hors piste ça freine tout

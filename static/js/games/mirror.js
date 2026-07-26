@@ -129,8 +129,17 @@ export function mountMirror({ root, bus, socket, bootstrap }) {
   function scoreCard(lane, { title }) {
     const result = lane.result;
     if (!result) return `<p class="muted">${title} : en cours…</p>`;
-    return `<p><strong>${title} : ${result.score} %</strong>
-      <span class="muted">— ${result.same}/${result.total} cases, forme ${result.shape} %</span></p>`;
+    const bits = [
+      `<b class="tally tally--exact">${result.exact}</b> pile (×2)`,
+      `<b class="tally tally--near">${result.near}</b> bon pixel (×1)`,
+    ];
+    if (result.missed) bits.push(`<b class="tally">${result.missed}</b> oubliée${result.missed > 1 ? 's' : ''}`);
+    if (result.spilled) bits.push(`<b class="tally tally--spill">${result.spilled}</b> à côté (−1)`);
+    return `<div class="tallies">
+      <p><strong>${title} : ${result.points} / ${result.max} points</strong>
+         <span class="muted">— ${result.score} %</span></p>
+      <p class="muted">${bits.join(' · ')}</p>
+    </div>`;
   }
 
   function render(state) {
@@ -187,7 +196,9 @@ export function mountMirror({ root, bus, socket, bootstrap }) {
       els.clearCopy.hidden = true;
       if (other.cells) {
         copy.setCells(other.copy || copy.getCells());
-        copy.reveal({ ghost: other.cells, wrong: other.result?.wrong || null });
+        copy.reveal({ ghost: other.cells,
+                      wrong: other.result?.wrong || null,
+                      half: other.result?.half || null });
       }
       if (els.peek) els.peek.hidden = true;
     }
@@ -199,7 +210,9 @@ export function mountMirror({ root, bus, socket, bootstrap }) {
 
     // The reveal of your own drawing, once your duo has handed their copy in.
     if (lane.submitted && lane.copy) {
-      mine.reveal({ ghost: lane.copy, wrong: lane.result?.wrong || null });
+      mine.reveal({ ghost: lane.copy,
+                    wrong: lane.result?.wrong || null,
+                    half: lane.result?.half || null });
     }
 
     els.scores.hidden = state.status !== 'finished';

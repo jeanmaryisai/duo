@@ -18,19 +18,47 @@
    trajectory would turn a game of feel into a game of reading a line.
 */
 const INK = ['#f0426b', '#4fbf6a'];
-const SKY_TOP = '#16241c';
-const SKY_LOW = '#0e1712';
-const LINE = '#33513f';
-const BALL = '#ff9f43';
-const BALL_DARK = '#c9701d';
-const NET = '#f2ede0';
-const RIM = '#e03131';
-const AIR = '#9ad7ff';
-const GOLD = '#f2c94c';
+const C = {
+  hallTop: '#101d16', hallLow: '#0a1410',
+  panel: '#16261d', panelLine: '#1e3227',
+  windowGlow: '#e8dfae', windowFrame: '#2a4133',
+  // Deliberately muted for a wood floor: the ball is the only orange thing that
+  // matters, and a bright parquet was competing with it for the eye.
+  wood: '#54402a', woodHi: '#664e33', woodLo: '#3a2c1d',
+  woodSheen: 'rgba(242,237,224,.05)',
+  chalk: 'rgba(242,237,224,.22)',
+  steel: '#8d9c92', steelHi: '#b9c8bd', steelLo: '#4e5a52',
+  glass: 'rgba(154,215,255,.10)',
+  ball: '#ff9f43', ballHi: '#ffcb8a', ballLo: '#b9601a', seam: '#6d3208',
+  net: '#f2ede0',
+  rim: '#e8462f', rimHi: '#ff7d5f', rimLo: '#9b2412',
+  air: '#9ad7ff',
+  gold: '#f2c94c',
+  shadow: 'rgba(4,10,7,.5)',
+};
 const PX = 4;
 
 const snap = (v) => Math.round(v / PX) * PX;
-const lerp = (a, b, t) => a + (b - a) * t;
+
+/** A filled circle made of pixel rows — the app is pixel art, so a smooth arc
+ *  here would read as a rendering bug rather than as a ball. */
+function pixelDisc(ctx, cx, cy, r, fill) {
+  ctx.fillStyle = fill;
+  for (let y = -r; y <= r; y += PX) {
+    const half = Math.sqrt(Math.max(0, r * r - y * y));
+    if (half < PX / 2) continue;
+    ctx.fillRect(snap(cx - half), snap(cy + y), snap(half * 2) || PX, PX);
+  }
+}
+
+/** A hollow pixel ellipse — the ring, seen from slightly above. */
+function pixelRing(ctx, cx, cy, rx, ry, fill, thickness = PX) {
+  ctx.fillStyle = fill;
+  for (let a = 0; a < Math.PI * 2; a += 0.06) {
+    ctx.fillRect(snap(cx + Math.cos(a) * rx), snap(cy + Math.sin(a) * ry),
+                 thickness, thickness);
+  }
+}
 
 export function mountFreeThrow({ root, bus, socket, bootstrap }) {
   const canvas = root.querySelector('[data-ft="court"]');
@@ -61,6 +89,7 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
   let verdict = null;
   let verdictAt = 0;
   let shake = 0;
+  let swing = 0;                // the net's wobble, and the rim's jolt with it
 
   function resize() {
     const rect = canvas.getBoundingClientRect();
@@ -123,13 +152,106 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
       : '';
   }
 
-  /* --- drawing ---------------------------------------------------------- */
-  function drawBackdrop() {
-    const gradient = ctx.createLinearGradient(0, 0, 0, court.floor);
-    gradient.addColorStop(0, SKY_TOP);
-    gradient.addColorStop(1, SKY_LOW);
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, court.w, court.h);
+  /* --- the gym, painted once --------------------------------------------- */
+  //  The hall never changes, and it is a few thousand blocks of parquet grain
+  //  and brickwork. Painted into an offscreen layer and blitted each frame.
+  let hall = null;
+  let hallKey = '';
+
+  function buildHall() {
+    const key = `${court.w}x${court.h}x${court.floor}`;
+    if (hallKey === key && hall) return;
+    hallKey = key;
+    hall = document.createElement('canvas');
+    hall.width = court.w;
+    hall.height = court.h;
+    const g = hall.getContext('2d');
+    g.imageSmoothingEnabled = false;
+
+    const gradient = g.createLinearGradient(0, 0, 0, court.floor);
+    gradient.addColorStop(0, C.hallTop);
+    gradient.addColorStop(1, C.hallLow);
+    g.fillStyle = gradient;
+    g.fillRect(0, 0, court.w, court.h);
+
+    // The back wall: breeze-block courses, and a row of high windows with the
+    // evening still in them. This is the whole reason the court reads as a place
+    // rather than as a dark rectangle.
+    const wallBottom = court.floor - 2 * PX;
+    for (let y = 0; y < wallBottom; y += 6 * PX) {
+      g.fillStyle = (y / (6 * PX)) % 2 ? C.panel : C.panelLine;
+      g.fillRect(0, snap(y), court.w, 6 * PX - PX);
+      g.fillStyle = 'rgba(4,10,7,.25)';
+      g.fillRect(0, snap(y) + 6 * PX - PX, court.w, PX);
+    }
+    const winY = 14 * PX;
+    const winH = 16 * PX;
+    for (let x = 12 * PX; x < court.w - 20 * PX; x += 34 * PX) {
+      g.fillStyle = C.windowFrame;
+      g.fillRect(snap(x) - PX, winY - PX, 22 * PX + 2 * PX, winH + 2 * PX);
+      g.fillStyle = C.windowGlow;
+      g.globalAlpha = 0.16;
+      g.fillRect(snap(x), winY, 22 * PX, winH);
+      g.globalAlpha = 1;
+      g.fillStyle = C.windowFrame;
+      g.fillRect(snap(x + 11 * PX), winY, PX, winH);       // mullion
+      g.fillRect(snap(x), winY + 8 * PX, 22 * PX, PX);     // transom
+      // A pool of light spilling down the wall under each window.
+      for (let i = 0; i < 7; i += 1) {
+        g.fillStyle = `rgba(232,223,174,${0.05 - i * 0.006})`;
+        g.fillRect(snap(x - i * PX), winY + winH + i * 3 * PX,
+                   22 * PX + i * 2 * PX, 3 * PX);
+      }
+    }
+
+    // Parquet: boards running the length of the court, in three tones, with the
+    // butt joints staggered like real flooring.
+    const deep = court.h - court.floor;
+    for (let row = 0; row * 5 * PX < deep; row += 1) {
+      const y = court.floor + row * 5 * PX;
+      const shift = (row % 2) * 15 * PX;
+      for (let x = -shift; x < court.w; x += 30 * PX) {
+        const tone = [C.wood, C.woodHi, C.woodLo][(row + Math.round(x / (30 * PX))) % 3];
+        g.fillStyle = tone;
+        g.fillRect(snap(x), snap(y), 30 * PX - PX, 5 * PX - PX);
+        g.fillStyle = 'rgba(30,18,8,.35)';
+        g.fillRect(snap(x) + 30 * PX - PX, snap(y), PX, 5 * PX);
+      }
+      // A sheen across the varnish, strongest nearest the wall.
+      g.fillStyle = C.woodSheen;
+      if (row < 3) g.fillRect(0, snap(y), court.w, PX);
+    }
+    // The line where the wall meets the floor, and its skirting.
+    g.fillStyle = C.steelLo;
+    g.fillRect(0, snap(court.floor) - 2 * PX, court.w, 2 * PX);
+    g.fillStyle = C.chalk;
+    g.fillRect(0, snap(court.floor), court.w, PX);
+
+    // Distance marks on the parquet, one every two metres (≈87 units to the
+    // metre), so "6,8 m" in the HUD has something to mean on the floor.
+    const metre = 87;
+    for (let m = 2; m * metre < court.w - court.shoot_x; m += 2) {
+      const x = court.shoot_x + m * metre;
+      g.fillStyle = C.chalk;
+      g.fillRect(snap(x), snap(court.floor) + 3 * PX, PX, 3 * PX);
+      g.font = `${2.5 * PX}px "JetBrains Mono", monospace`;
+      g.fillStyle = 'rgba(242,237,224,.30)';
+      g.textAlign = 'center';
+      g.fillText(`${m}`, snap(x), snap(court.floor) + 10 * PX);
+    }
+    g.textAlign = 'left';
+
+    // The key: a lighter run of floor from the mark to under the basket. Seen
+    // from the side a free-throw arc is just a squiggle, so the marking that
+    // survives the projection is the painted lane.
+    g.fillStyle = 'rgba(242,237,224,.045)';
+    g.fillRect(snap(court.shoot_x), snap(court.floor) + PX,
+               court.w - snap(court.shoot_x), court.h - court.floor);
+    g.fillStyle = C.chalk;
+    g.fillRect(snap(court.shoot_x), snap(court.floor) + PX, PX, court.h - court.floor);
+    // …and the mark you release from.
+    g.fillStyle = C.gold;
+    g.fillRect(snap(court.shoot_x) - 5 * PX, snap(court.floor) - PX, 10 * PX, 2 * PX);
   }
 
   /** Wind tunnels: bands of drifting arrows. Drawn *behind* everything so the
@@ -146,75 +268,196 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
       // Chevrons sliding the way the air pushes. Speed shows strength.
       const dir = Math.sign(tunnel.dx) || 1;
       const speed = 40 + tunnel.power * 150;
-      const gap = 26 * PX;
+      const gap = 30 * PX;
       const offset = ((now / 1000) * speed * dir) % gap;
-      const rows = Math.max(1, Math.round(tunnel.h / (10 * PX)));
-      ctx.fillStyle = AIR;
+      const rows = Math.max(1, Math.round(tunnel.h / (14 * PX)));
+      ctx.fillStyle = C.air;
       for (let row = 0; row < rows; row += 1) {
         const y = snap(top + ((row + 0.5) * tunnel.h) / rows);
         for (let x = -gap; x < court.w + gap; x += gap) {
           const px = snap(x + offset + (index % 2 ? gap / 2 : 0));
-          ctx.globalAlpha = 0.22 + tunnel.power * 0.35;
-          // A three-pixel chevron pointing along the flow.
-          ctx.fillRect(px, y - PX, 2 * PX, PX);
-          ctx.fillRect(px + dir * 2 * PX, y - 2 * PX, PX, PX);
-          ctx.fillRect(px + dir * 2 * PX, y, PX, PX);
+          ctx.globalAlpha = 0.3 + tunnel.power * 0.45;
+          // An arrow: a shaft with a barbed head, pointing along the flow. Big
+          // enough to read at a glance — a three-pixel tick did not.
+          ctx.fillRect(px, y - PX / 2, 7 * PX, PX);
+          for (let i = 1; i <= 3; i += 1) {
+            const hx = px + (dir > 0 ? 7 * PX : 0) - (dir > 0 ? i * PX : -i * PX + PX);
+            ctx.fillRect(hx, y - PX / 2 - i * PX, PX, PX);
+            ctx.fillRect(hx, y - PX / 2 + i * PX, PX, PX);
+          }
         }
       }
       ctx.globalAlpha = 1;
     });
   }
 
-  function drawCourt(hoopX) {
+  /** The hoop. Drawn in three layers — back rim, net, front rim — so the ball
+   *  can be painted between them and actually pass *through* the ring instead
+   *  of sliding over a red line. `swing` is the net's wobble, `jolt` the rim's. */
+  function drawHoop(hoopX, { behind, swing = 0, jolt = 0 }) {
     const boardX = hoopX + court.board_offset;
+    const rx = court.rim_half;
+    const ry = 3.2 * PX;                       // the ring's apparent squash
+    const y = court.rim_y + Math.round(jolt * 2 * PX);
 
-    // Floor, with boards.
-    ctx.fillStyle = LINE;
-    ctx.fillRect(0, snap(court.floor), court.w, PX);
-    ctx.globalAlpha = 0.35;
-    for (let x = 0; x < court.w; x += 18 * PX) {
-      ctx.fillRect(snap(x), snap(court.floor) + PX, PX, 3 * PX);
+    if (behind) {
+      // Backboard: steel frame, tinted glass, the painted square, and the arm
+      // bracing it back to the wall.
+      const bw = 3 * PX;
+      const bh = court.rim_y - court.board_top + 6 * PX;
+      ctx.fillStyle = C.shadow;
+      ctx.fillRect(snap(boardX) + PX, snap(court.board_top) + PX, bw, bh);
+      ctx.fillStyle = C.glass;
+      ctx.fillRect(snap(boardX) - 9 * PX, snap(court.board_top), 9 * PX, bh);
+      ctx.fillStyle = C.steelHi;
+      ctx.fillRect(snap(boardX), snap(court.board_top), bw, bh);
+      ctx.fillStyle = C.steelLo;
+      ctx.fillRect(snap(boardX) + bw - PX, snap(court.board_top), PX, bh);
+      // The square every backboard has, plus the rim's mounting plate.
+      ctx.fillStyle = 'rgba(242,237,224,.45)';
+      ctx.fillRect(snap(boardX) - 9 * PX, snap(court.rim_y) - 12 * PX, PX, 12 * PX);
+      ctx.fillRect(snap(boardX) - 9 * PX, snap(court.rim_y) - 12 * PX, 9 * PX, PX);
+      // The stanchion: a post immediately behind the board, running down to a
+      // plate on the parquet, with a diagonal brace from the top of the board
+      // into it. A support has to land on something and be attached to something.
+      const postX = snap(boardX) + bw;
+      const postTop = snap(court.rim_y) - 6 * PX;
+      ctx.fillStyle = C.steelLo;
+      ctx.fillRect(postX, postTop, 3 * PX, snap(court.floor) - postTop);
+      ctx.fillStyle = C.steel;
+      ctx.fillRect(postX, postTop, PX, snap(court.floor) - postTop);
+      ctx.fillStyle = C.steelLo;
+      ctx.fillRect(postX - 3 * PX, snap(court.floor) - 2 * PX, 9 * PX, 2 * PX);
+      // The brace: board top → post, so both ends touch metal.
+      const braceFrom = { x: snap(boardX) + bw, y: snap(court.board_top) + 2 * PX };
+      const braceTo = { x: postX + PX, y: postTop + 10 * PX };
+      for (let i = 0; i <= 14; i += 1) {
+        const p = i / 14;
+        ctx.fillStyle = C.steelLo;
+        ctx.fillRect(snap(braceFrom.x + (braceTo.x - braceFrom.x) * p),
+                     snap(braceFrom.y + (braceTo.y - braceFrom.y) * p), PX, PX);
+      }
+      // Back half of the ring, and the collar joining it to the board.
+      pixelRing(ctx, hoopX, y, rx, ry, C.rimLo);
+      ctx.fillStyle = C.rimLo;
+      ctx.fillRect(snap(hoopX + rx), snap(y) - PX, snap(boardX - hoopX - rx), 2 * PX);
+      return;
     }
-    ctx.globalAlpha = 1;
 
-    // The shooting mark you release from.
-    ctx.fillStyle = GOLD;
-    ctx.fillRect(snap(court.shoot_x) - 4 * PX, snap(court.floor) - PX, 8 * PX, PX);
+    // The net: eight cords in a diamond mesh, tapering to the throat, each row
+    // swinging a little more than the one above it.
+    const rows = 7;
+    const cords = 9;
+    for (let row = 0; row < rows; row += 1) {
+      const t = row / (rows - 1);
+      const wobble = Math.sin(swing * 6 - row * 0.7) * swing * 5 * PX;
+      const spread = rx * (1 - t * 0.55);
+      const yy = y + PX + t * 13 * PX;
+      ctx.fillStyle = `rgba(242,237,224,${0.55 - t * 0.25})`;
+      for (let c = 0; c < cords; c += 1) {
+        const phase = (c / (cords - 1)) * 2 - 1;
+        const x = hoopX + phase * spread + wobble * (1 - Math.abs(phase));
+        ctx.fillRect(snap(x), snap(yy), PX, PX);
+        // …and the cross-cords, offset every other row, which is what makes it
+        // read as a mesh rather than as a comb.
+        if (row % 2 === 0 && c < cords - 1) {
+          const nx = hoopX + ((c + 0.5) / (cords - 1) * 2 - 1) * spread;
+          ctx.fillRect(snap(nx + wobble * 0.5), snap(yy + 1.5 * PX), PX, PX);
+        }
+      }
+    }
 
-    // Post and backboard, on the right.
-    ctx.fillStyle = LINE;
-    ctx.fillRect(snap(boardX), snap(court.rim_y), 2 * PX, court.floor - court.rim_y);
-    ctx.fillStyle = NET;
-    ctx.fillRect(snap(boardX), snap(court.board_top), 2 * PX, court.rim_y - court.board_top);
-    // The square on the backboard, because every backboard has one.
-    ctx.fillStyle = 'rgba(242,237,224,.35)';
-    ctx.fillRect(snap(boardX) - 7 * PX, snap(court.rim_y) - 11 * PX, PX, 11 * PX);
-    ctx.fillRect(snap(boardX) - 7 * PX, snap(court.rim_y) - 11 * PX, 7 * PX, PX);
-
-    // Ring, seen from the side, plus a pixel net.
-    ctx.fillStyle = RIM;
-    ctx.fillRect(snap(hoopX - court.rim_half), snap(court.rim_y), snap(court.rim_half * 2), PX);
-    ctx.fillStyle = 'rgba(242,237,224,.5)';
-    for (let i = 0; i <= 5; i += 1) {
-      const t = i / 5;
-      const x = hoopX - court.rim_half + t * court.rim_half * 2;
-      const inset = Math.sin(t * Math.PI) * 3 * PX;
-      ctx.fillRect(snap(x), snap(court.rim_y + PX), PX, snap(10 * PX - inset));
+    // Front half of the ring, bright, with its highlight.
+    pixelRing(ctx, hoopX, y, rx, ry, C.rim);
+    ctx.fillStyle = C.rimHi;
+    for (let a = Math.PI * 0.15; a < Math.PI * 0.85; a += 0.08) {
+      ctx.fillRect(snap(hoopX + Math.cos(a) * rx), snap(y + Math.sin(a) * ry), PX, PX);
     }
   }
 
   function drawBall(x, y, spin) {
     const r = court.ball;
-    ctx.save();
-    ctx.translate(snap(x), snap(y));
-    ctx.fillStyle = BALL;
-    ctx.fillRect(-snap(r), -snap(r), snap(r * 2), snap(r * 2));
-    ctx.fillStyle = BALL_DARK;
-    // Two seams that rotate with the flight — a ball that spins reads as a ball.
-    const s = Math.round(Math.sin(spin) * r * 0.6);
-    ctx.fillRect(-snap(r), snap(s) - PX / 2, snap(r * 2), PX);
-    ctx.fillRect(snap(s) - PX / 2, -snap(r), PX, snap(r * 2));
-    ctx.restore();
+    // A shadow on the parquet, tightening as the ball comes down — the cheapest
+    // and strongest depth cue there is.
+    const drop = Math.max(0, Math.min(1, (court.floor - y) / (court.floor - court.rim_y)));
+    ctx.globalAlpha = 0.4 * (1 - drop * 0.65);
+    pixelDisc(ctx, x, court.floor + 1.5 * PX, r * (1.35 - drop * 0.5), C.shadow);
+    ctx.globalAlpha = 1;
+
+    pixelDisc(ctx, x, y, r, C.ballLo);
+    pixelDisc(ctx, x, y, r - PX * 0.5, C.ball);
+    pixelDisc(ctx, x - r * 0.34, y - r * 0.38, r * 0.34, C.ballHi);
+
+    // Seams that rotate with the flight: one across the middle and two curved
+    // ones either side, so the spin is legible.
+    ctx.fillStyle = C.seam;
+    const s = Math.sin(spin);
+    for (let i = -r; i <= r; i += PX) {
+      const half = Math.sqrt(Math.max(0, r * r - i * i));
+      ctx.fillRect(snap(x + i), snap(y + s * half * 0.75), PX, PX);
+      const bow = Math.cos(spin) * r * 0.55;
+      if (Math.abs(i) < r * 0.92) {
+        ctx.fillRect(snap(x + bow + Math.sin(i / r) * PX * 1.5), snap(y + i * 0.95), PX, PX);
+      }
+    }
+  }
+
+  /** Whoever is holding the ball. A silhouette, in the ink of the player whose
+   *  turn it is — the release point is 2 m up, and a ball hanging there with
+   *  nothing under it reads as a bug rather than as a shooter. */
+  function drawShooter() {
+    const x = snap(court.shoot_x);
+    const feet = snap(court.floor);
+    const mine = current.state.turn === current.you;
+    const ink = mine ? INK[0] : INK[1];
+    const dark = 'rgba(10,18,13,.9)';
+    const skin = '#d9a877';
+
+    // Proportioned against the court's own scale, not against PX. The release
+    // point is 2 m up (≈176 units at 87 units to the metre), so a figure built
+    // out of fixed pixel blocks came out about a metre tall and the arms had to
+    // stretch absurdly to reach the ball. One body unit is a 22nd of the reach,
+    // which puts the top of the head at ~1.85 m and the hands at the ball.
+    const u = (feet - snap(court.shoot_y)) / 22;
+    const at = (units) => snap(feet - units * u);
+
+    pixelDisc(ctx, x, feet, 4 * u, C.shadow);
+
+    // Legs and shoes.
+    ctx.fillStyle = dark;
+    ctx.fillRect(snap(x - 2.6 * u), at(9), snap(1.8 * u), snap(9 * u));
+    ctx.fillRect(snap(x + 0.8 * u), at(9), snap(1.8 * u), snap(9 * u));
+    ctx.fillRect(snap(x - 3.4 * u), at(1), snap(2.6 * u), snap(u));
+    ctx.fillRect(snap(x + 0.8 * u), at(1), snap(2.6 * u), snap(u));
+
+    // Shirt, shoulders a shade wider than the waist.
+    ctx.fillStyle = ink;
+    ctx.fillRect(snap(x - 2.6 * u), at(16), snap(5.2 * u), snap(7 * u));
+    ctx.fillRect(snap(x - 3.2 * u), at(15.4), snap(6.4 * u), snap(3 * u));
+    ctx.fillStyle = 'rgba(255,255,255,.18)';
+    ctx.fillRect(snap(x - 2.6 * u), at(16), snap(5.2 * u), snap(0.7 * u));
+
+    // Head, turned toward the basket.
+    ctx.fillStyle = skin;
+    ctx.fillRect(snap(x - 1.4 * u), at(20), snap(3 * u), snap(4 * u));
+    ctx.fillStyle = dark;
+    ctx.fillRect(snap(x - 1.4 * u), at(20), snap(3 * u), snap(0.9 * u));   // hair
+    ctx.fillRect(snap(x + 0.9 * u), at(18.4), snap(0.7 * u), snap(0.7 * u)); // eye
+
+    // Both arms, drawn *to the ball* rather than at a guessed angle — the whole
+    // point of the figure is that it is holding the thing above it.
+    const shoulder = { x: snap(x + 1.6 * u), y: at(15) };
+    const target = { x: snap(court.shoot_x), y: snap(court.shoot_y) + court.ball };
+    const steps = 8;
+    const thick = Math.max(PX, Math.round(u * 0.9));
+    for (let i = 0; i <= steps; i += 1) {
+      const p = i / steps;
+      const ax = shoulder.x + (target.x - shoulder.x) * p;
+      const ay = shoulder.y + (target.y - shoulder.y) * p;
+      ctx.fillStyle = p > 0.8 ? skin : ink;
+      ctx.fillRect(snap(ax), snap(ay), thick, thick);                 // near arm
+      ctx.fillRect(snap(ax - 1.6 * u), snap(ay + 0.6 * u), thick, thick);  // far arm
+    }
   }
 
   function drawAim() {
@@ -223,20 +466,39 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
     for (let d = 8 * PX; d < length; d += 3 * PX) {
       const t = d / length;
       ctx.globalAlpha = 1 - t * 0.65;
-      ctx.fillStyle = GOLD;
+      ctx.fillStyle = C.gold;
       ctx.fillRect(
         snap(court.shoot_x + Math.cos(rad) * d),
         snap(court.shoot_y - Math.sin(rad) * d),
         PX, PX,
       );
     }
+    // An arrowhead, so the ray has a direction rather than just a slope.
+    ctx.globalAlpha = 0.9;
+    const hx = court.shoot_x + Math.cos(rad) * length;
+    const hy = court.shoot_y - Math.sin(rad) * length;
+    [[-0.6, 1], [-0.6, -1]].forEach(([back, side]) => {
+      for (let i = 1; i <= 3; i += 1) {
+        ctx.fillRect(snap(hx + Math.cos(rad + side * 2.4) * i * 2 * PX + back),
+                     snap(hy - Math.sin(rad + side * 2.4) * i * 2 * PX), PX, PX);
+      }
+    });
     ctx.globalAlpha = 1;
-    // A power bar under the shooting mark, so the number is not the only cue.
-    const w = 30 * PX;
-    ctx.fillStyle = 'rgba(242,237,224,.18)';
-    ctx.fillRect(snap(court.shoot_x - w / 2), snap(court.floor) + 5 * PX, w, PX * 1.5);
-    ctx.fillStyle = GOLD;
-    ctx.fillRect(snap(court.shoot_x - w / 2), snap(court.floor) + 5 * PX, snap(w * aim.power), PX * 1.5);
+
+    // A dialled gauge under the mark: power as a filling bar, angle written on
+    // it. The bar turns raspberry past the point where the shot flies long.
+    const w = 34 * PX;
+    const x0 = snap(court.shoot_x - w / 2);
+    const y0 = snap(court.floor) + 6 * PX;
+    ctx.fillStyle = 'rgba(4,10,7,.55)';
+    ctx.fillRect(x0 - PX, y0 - PX, w + 2 * PX, 4 * PX);
+    ctx.fillStyle = 'rgba(242,237,224,.16)';
+    ctx.fillRect(x0, y0, w, 2 * PX);
+    ctx.fillStyle = aim.power > 0.88 ? INK[0] : C.gold;
+    ctx.fillRect(x0, y0, snap(w * aim.power), 2 * PX);
+    // Tick marks every 25 %.
+    ctx.fillStyle = 'rgba(4,10,7,.5)';
+    for (let i = 1; i < 4; i += 1) ctx.fillRect(x0 + snap((w * i) / 4), y0, PX, 2 * PX);
   }
 
   function burst(x, y, count, speed, life, color) {
@@ -263,9 +525,11 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
     const conditions = replay || current.state.next;
     const hoopX = court.shoot_x + (conditions.distance ?? current.state.next.distance);
 
-    drawBackdrop();
+    buildHall();
+    ctx.drawImage(hall, 0, 0);
     drawTunnels(conditions.tunnels, now);
-    drawCourt(hoopX);
+    // Behind the ball: the board and the back of the ring.
+    drawHoop(hoopX, { behind: true, jolt: swing });
 
     if (replay) {
       const last = replay.frames.length - 1;
@@ -275,20 +539,26 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
       const point = replay.frames[index];
       const next = replay.frames[Math.min(index + 1, last)];
       trail.push({ x: point[0], y: point[1] });
-      if (trail.length > 26) trail.shift();
+      if (trail.length > 30) trail.shift();
 
-      ctx.fillStyle = BALL;
+      // A comet, not a dotted line: the tail thins and fades toward the back.
       trail.forEach((p, i) => {
-        ctx.globalAlpha = (i / trail.length) * 0.35;
-        ctx.fillRect(snap(p.x), snap(p.y), PX, PX);
+        const t = i / trail.length;
+        ctx.globalAlpha = t * 0.42;
+        pixelDisc(ctx, p.x, p.y, Math.max(PX, court.ball * t * 0.7), C.ball);
       });
       ctx.globalAlpha = 1;
-      drawBall(point[0], point[1], replayAt * 0.35);
+      drawBall(point[0], point[1], replayAt * 0.32);
 
       // `was < n <= replayAt` rather than equality: the clock can skip frames.
-      if (was < last - 4 && replayAt >= last - 4 && replay.made) {
-        burst(next[0], next[1], 22, 120, 0.7, GOLD);
-        shake = 1;
+      if (was < last - 4 && replayAt >= last - 4) {
+        if (replay.made) {
+          burst(next[0], next[1], 26, 140, 0.75, C.gold);
+          swing = 1;
+          shake = replay.swish ? 0.5 : 1;
+        } else {
+          burst(next[0], next[1], 10, 90, 0.5, C.rimHi);
+        }
       }
       if (replayAt > last + 12) {
         // Only now is the shot over — and only now does it get a verdict.
@@ -297,9 +567,15 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
         trail.length = 0;
       }
     } else {
+      drawShooter();
       drawBall(court.shoot_x, court.shoot_y, 0);
       if (myTurn()) drawAim();
     }
+
+    // …and in front of it: the net and the near side of the ring, so a ball
+    // going in visibly disappears behind the cords.
+    drawHoop(hoopX, { behind: false, swing, jolt: swing });
+    swing = Math.max(0, swing - 0.022);
 
     for (let i = sparks.length - 1; i >= 0; i -= 1) {
       const s = sparks[i];
@@ -315,7 +591,7 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
 
     if (verdict && now < verdictAt) {
       ctx.globalAlpha = Math.min(1, (verdictAt - now) / 400);
-      ctx.fillStyle = verdict.made ? INK[1] : BALL;
+      ctx.fillStyle = verdict.made ? INK[1] : C.ball;
       ctx.font = `${8 * PX}px "Press Start 2P", monospace`;
       ctx.textAlign = 'center';
       ctx.fillText(verdict.text, court.w / 2, court.h * 0.2);

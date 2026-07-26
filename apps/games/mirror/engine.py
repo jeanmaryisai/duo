@@ -167,7 +167,9 @@ class MirrorEngine(BaseEngine):
         lane["result"] = compare(lane["cells"], lane["copy"])
 
         events = [Event("mirror.submitted", {"owner": owner_id, "by": actor.pk,
-                                             "score": lane["result"]["score"]})]
+                                             "score": lane["result"]["score"],
+                                             "points": lane["result"]["points"],
+                                             "max": lane["result"]["max"]})]
         finished = all(l["submitted"] for l in match.state["lanes"].values())
         if finished:
             events.append(Event("match.finished", {}))
