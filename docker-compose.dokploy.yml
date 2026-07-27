@@ -1,0 +1,104 @@
+# The production stack, for Dokploy.
+#
+# Deliberately a second file rather than a tweak to `docker-compose.yml`: the
+# local one publishes 5432 and 6379 to the host **on purpose**, so you can point
+# psql or redis-cli at them from your laptop. On a VPS those same two lines
+# publish a database with a known password to the open internet. Two files that
+# differ for a reason beat one file with a comment asking you to remember.
+#
+# Point Dokploy at this path (Compose Path: `docker-compose.dokploy.yml`).
+#
+# Three things about it are Dokploy-specific:
+#
+#  * `dokploy-network` is external — Traefik lives on it, and a container that
+#    is not on it is a container Traefik cannot reach. Only `web` joins it.
+#  * **`db` and `redis` stay off it.** That network is shared by every app on the
+#    server: putting Postgres there would let any other project on the box reach
+#    it, and would make the name `db` ambiguous between projects. They sit on a
+#    private network only `web` can see.
+#  * No `container_name` anywhere — Dokploy's logs and metrics need to name the
+#    containers itself.
+#
+# Nothing publishes a host port. Traefik reaches `web` over the docker network
+# on 8000 and terminates TLS itself, so a published port would only be a way to
+# reach the app *without* HTTPS.
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # `depends_on` alone only waits for the container to *start*, not for
+    # Postgres to accept connections — on a fresh volume initdb takes long
+    # enough that web boots first, fails to connect and exits.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+    networks: [duo-internal]
+
+  redis:
+    image: redis:7-alpine
+    # The channel layer only. Nothing in here is worth persisting: it carries
+    # live snapshots and chat fan-out, and the match record is in Postgres.
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    networks: [duo-internal]
+
+  web:
+    build: .
+    # Dokploy writes the Environment tab to a `.env` beside this file. Variables
+    # set in that tab are NOT injected into containers on their own — this line
+    # is what puts them in.
+    env_file: [.env]
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+      # Built here from the same parts Postgres was built from, so there is one
+      # password in one place. Overrides whatever `.env` says, which is what
+      # makes `web` reach the sibling containers instead of `localhost`.
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    # Reachable by Traefik on the docker network; not published to the host.
+    expose: ["8000"]
+    # Only that Daphne is listening. It deliberately does not fetch a page:
+    # prod sets SECURE_SSL_REDIRECT, so an HTTP request to 127.0.0.1 answers
+    # 301 to https and a naive check would report the app down forever.
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import socket; socket.create_connection(('127.0.0.1', 8000), 3)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    networks: [duo-internal, dokploy-network]
+    # ONE. The live games (the dogfight, the race, the disc table, the shooting
+    # contest) keep their simulation in process memory — see `SimManager` in
+    # apps/games/core/realtime.py. A second replica means the two players can
+    # land on two different copies of the same match and watch two different
+    # games. Scaling this needs sticky routing per match id first.
+    deploy:
+      replicas: 1
+
+volumes:
+  pgdata:
+
+networks:
+  duo-internal:
+  dokploy-network:
+    external: true

@@ -237,7 +237,7 @@ static/js            bus, socket, mascot, line, chat, blast, joystick, pixelpad,
                      games/
 templates/partials   la ligne + les mascottes (plein format et en coin)
 templates/           base, salon, appairage, une page par jeu, partiels
-docs/                le contrat temps réel, et les idées de jeux
+docs/                le contrat temps réel, le déploiement, les idées de jeux
 ```
 
 ### Ce qui tient l'ensemble
@@ -282,6 +282,10 @@ pas casser sont dans [`CLAUDE.md`](CLAUDE.md).
 ```bash
 docker compose up -d            # db + redis + web
 ```
+
+Cette pile-là publie Postgres et Redis sur l'hôte, exprès, pour pouvoir y
+brancher `psql`. **Elle n'est pas faite pour un serveur.** Pour déployer, il y a
+`docker-compose.dokploy.yml` et [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 Ou en local :
 
