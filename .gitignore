@@ -1,6 +1,8 @@
 __pycache__/
 *.py[cod]
-.env
+.env*
+!.env.example
+!.env.dokploy.example
 db.sqlite3
 staticfiles/
 .venv/
