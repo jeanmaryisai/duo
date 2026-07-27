@@ -7,7 +7,7 @@ two requirements pull against each other, so they get tests.
 from __future__ import annotations
 
 import types
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -226,7 +226,7 @@ def test_a_look_shows_the_drawing_and_then_stops_showing_it(monkeypatch):
     engine.dispatch(match, a, "peek", {})
     assert engine.public_state(match, a)["lanes"]["2"]["cells"] == drawing(5, 6)
 
-    later = datetime.now(timezone.utc) + timedelta(seconds=3)
+    later = datetime.now(UTC) + timedelta(seconds=3)
     monkeypatch.setattr(MirrorEngine, "_now", staticmethod(lambda: later))
     assert engine.public_state(match, a)["lanes"]["2"]["cells"] is None
 
@@ -241,7 +241,7 @@ def test_a_look_is_rationed(monkeypatch):
         engine.dispatch(match, a, "peek", {})
 
     # …and not again once it has closed, when only one was allowed.
-    later = datetime.now(timezone.utc) + timedelta(seconds=3)
+    later = datetime.now(UTC) + timedelta(seconds=3)
     monkeypatch.setattr(MirrorEngine, "_now", staticmethod(lambda: later))
     with pytest.raises(ActionError):
         engine.dispatch(match, a, "peek", {})
@@ -252,7 +252,7 @@ def test_a_second_look_is_allowed_when_the_mode_says_so(monkeypatch):
     start(engine, match, a, b)
     engine.dispatch(match, a, "peek", {})
 
-    later = datetime.now(timezone.utc) + timedelta(seconds=3)
+    later = datetime.now(UTC) + timedelta(seconds=3)
     monkeypatch.setattr(MirrorEngine, "_now", staticmethod(lambda: later))
     engine.dispatch(match, a, "peek", {})
     assert engine.public_state(match, a)["lanes"]["2"]["peeks_left"] == 0

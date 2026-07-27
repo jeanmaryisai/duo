@@ -38,15 +38,12 @@ Two channel-layer groups matter:
 | --- | --- | --- |
 | `chat.send` | `{body, kind?}` | `kind: "emote"` for an emoji, else text. Empty body ignored; trimmed to 2000 chars. |
 | `chat.react` | `{message, emoji}` | Toggles. `emoji` must be in the server allow-list. |
-| `chat.typing` | `{on}` | Relayed to the partner only. No client UI yet. |
 | `room.blast` | `{name}` | A screen-wide reaction. One of `hearts, confetti, storm, stars, kiss, shake`; anything else is dropped, because the name selects an animation on the other person's device. Rate-limited server-side to one per 1.2 s per player. |
 | `mascot.move` | `{x, y, facing}` | `x`/`y` are 0..1 of the stage. Throttled server-side to 20/s. |
 | `mascot.gesture` | `{name}` | Must be a known gesture. |
 | `mascot.invite` | `{name}` | Proposes a paired animation (a "duet"). |
 | `mascot.accept` | `{name}` | Accepting fans out `mascot.duet` to **both**. |
-| `presence.ping` | `{at}` | Heartbeat; answered directly with `presence.pong`. |
 | `presence.here` | `{}` | "So am I." Re-broadcasts the sender's own `presence.join` to the couple. Nothing on the server tracks who is connected, so whoever connects **second** misses the first one's arrival and would otherwise believe they are alone. The incumbent answers once — guarded client-side by `waiting.js`, or the two of them announce at each other for as long as the page is open. |
-| `presence.call` | `{on}` | "We're on the phone" flag. No client UI yet. |
 | `match.action` | `{match, action, payload}` | The single entry point for every turn-based game. `match` = match id; `action` = engine action name; `payload` = game-specific. |
 
 Unknown types are ignored silently.
@@ -57,15 +54,12 @@ Unknown types are ignored silently.
 | --- | --- | --- |
 | `room.ready` | bootstrap, see below | just-connected client |
 | `chat.message` | `{id, author, kind, body, at, reactions[]}` | couple |
-| `chat.typing` | `{user, on}` | partner only |
 | `room.blast` | `{user, name}` | couple (**including the sender** — both screens must fire together) |
 | `mascot.move` | `{user, x, y, facing}` | partner only |
 | `mascot.gesture` | `{user, name}` | partner only |
 | `mascot.invite` | `{from, name}` | partner only |
 | `mascot.duet` | `{name, with}` | couple (both play it in step) |
 | `presence.join` / `presence.leave` | `{user}` | couple — **including the sender**. Anything acting on a join has to check *who* arrived; the pairing page did not, and reloaded on its own connection in a loop. |
-| `presence.pong` | `{at}` | requester |
-| `presence.call` | `{user, on}` | couple |
 | `match.state` | full redacted state, see below | **per user** |
 | `match.open` | `{id, game, name, mode, created_by, url}` | couple |
 | `match.closed` | `{id, by}` | couple — somebody quit; the match row is **gone** |

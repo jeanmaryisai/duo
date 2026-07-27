@@ -1,3 +1,5 @@
+from contextlib import suppress
+
 from django.core.exceptions import PermissionDenied
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -87,10 +89,9 @@ def match_detail(request, match_id):
 @require_POST
 def leave(request, match_id):
     """Quit a game. It ends for both partners and is erased."""
-    try:
+    # Already gone is not an error: the room is where they wanted to end up.
+    with suppress(Match.DoesNotExist):
         abandon_match(match_id, request.user)
-    except Match.DoesNotExist:
-        pass  # already gone; the room is where they wanted to end up anyway
     return redirect("games:room")
 
 
@@ -121,7 +122,10 @@ def act(request, match_id):
         return JsonResponse({"ok": False, "error": str(exc) or "Accès refusé."}, status=403)
     except Match.DoesNotExist:
         return JsonResponse({"ok": False, "error": "Partie introuvable."}, status=404)
-    except Exception:  # noqa: BLE001 - mirrors handlers/match.py's broad catch; logged by Django
+    # Last resort. A bug in a game engine must come back as a refused action the
+    # player can retry, not as a 500 that leaves the board frozen. Django logs
+    # the traceback either way.
+    except Exception:
         return JsonResponse({"ok": False, "error": "Action refusée."}, status=400)
     match = Match.objects.get(pk=match_id)
     return JsonResponse({"ok": True, "match": state_for(match, request.user)})

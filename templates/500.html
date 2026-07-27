@@ -1,0 +1,38 @@
+{% comment %}
+Deliberately NOT extending base.html. A 500 means something in the request
+cycle already failed, and `base.html` pulls in the context processor that looks
+up the current couple — which needs the database. If the database is what broke,
+extending the base turns a 500 page into a second 500 and Django falls back to
+its bare built-in text.
+
+Same reason there is no {% url %} tag and no {% static %}: reversing a URL is
+cheap but resolving static with the manifest storage reads a JSON file, and this
+page has to render when nothing else can. Everything it needs is inline.
+{% endcomment %}<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Erreur · Duo</title>
+  <style>
+    body {
+      margin: 0; min-height: 100dvh;
+      display: grid; place-content: center; gap: .6rem;
+      padding: 2rem; text-align: center;
+      background: #14201a; color: #f2ede0;
+      font: 16px/1.55 system-ui, -apple-system, sans-serif;
+    }
+    h1 { font-size: 1.6rem; margin: 0; letter-spacing: -.02em; }
+    p { margin: 0; color: #9db4a4; max-width: 46ch; }
+    a { color: #f2c94c; }
+  </style>
+</head>
+<body>
+  <h1>Quelque chose a cassé de notre côté</h1>
+  <p>
+    Ce n'est pas toi. Réessaie dans un instant — et si ça continue, ta partie en
+    cours est toujours là.
+  </p>
+  <p><a href="/room/">Retour au salon</a></p>
+</body>
+</html>

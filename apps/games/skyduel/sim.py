@@ -193,7 +193,7 @@ class Input:
     aim: float | None = None
 
     @classmethod
-    def parse(cls, raw: dict) -> "Input":
+    def parse(cls, raw: dict) -> Input:
         def clamp(v, lo, hi):
             try:
                 return max(lo, min(hi, float(v)))
@@ -291,7 +291,7 @@ class Arena:
         self.obstacles, self.blocks = MAPS[self.map_name]["layout"]()
         self.planes: dict[int, Plane] = {}
         spawns = self.spawn_points()
-        for pid, (x, y, a) in zip(player_ids, spawns):
+        for pid, (x, y, a) in zip(player_ids, spawns, strict=True):
             self.planes[pid] = Plane(pid=pid, x=x, y=y, angle=a)
             self.planes[pid].reset(x, y, a)
         self.bullets: list[Bullet] = []

@@ -2,19 +2,21 @@ FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=off \
+    PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=on \
     PIP_DEFAULT_TIMEOUT=100 \
     DJANGO_SETTINGS_MODULE=config.settings.prod
 
 WORKDIR /app
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        build-essential \
-        libpq-dev \
-    && apt-get purge -y --auto-remove \
-    && rm -rf /var/lib/apt/lists/*
+# No apt, no compiler. `psycopg[binary]` ships a wheel with libpq statically
+# linked, which is the entire point of the `[binary]` extra — every other
+# dependency here is pure Python.
+#
+# There used to be a `build-essential libpq-dev` install here followed by
+# `apt-get purge --auto-remove` with no package names, which removes nothing.
+# So a C toolchain shipped in the final image and was pulled on every deploy:
+# 825 MB, of which about 600 was a compiler nothing ever ran.
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
@@ -28,11 +30,11 @@ COPY . .
 RUN SECRET_KEY=build-time-only DATABASE_URL=sqlite:////tmp/build.sqlite3 \
     python manage.py collectstatic --noinput
 
-RUN mkdir -p /app/logs \
-    && useradd -m appuser \
-    && chown -R appuser /app
+RUN useradd -m appuser && chown -R appuser /app
 USER appuser
 
 EXPOSE 8000
 
+# Migrate then serve. One web container only — the live games keep their
+# simulation in process memory (see CLAUDE.md), so this must not be replicated.
 CMD ["sh", "-c", "python manage.py migrate --noinput && exec daphne -b 0.0.0.0 -p 8000 config.asgi:application"]

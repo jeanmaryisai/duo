@@ -66,7 +66,7 @@ def _x_at_rim(result):
     """Where the ball is when it comes back *down* to ring height — the moment
     that decides a shot."""
     frames = result["frames"]
-    for (_, y0), (x1, y1) in zip(frames, frames[1:]):
+    for (_, y0), (x1, y1) in zip(frames, frames[1:], strict=False):
         if y0 <= physics.RIM_Y < y1:
             return x1
     return None

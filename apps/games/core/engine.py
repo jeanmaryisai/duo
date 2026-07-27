@@ -8,8 +8,9 @@ it testable without a database or a socket.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 
 class ActionError(Exception):
@@ -34,7 +35,7 @@ def action(name: str) -> Callable:
     """Marks a method as a handler for a client action."""
 
     def decorator(func: Callable) -> Callable:
-        func._action_name = name  # noqa: SLF001
+        func._action_name = name
         return func
 
     return decorator

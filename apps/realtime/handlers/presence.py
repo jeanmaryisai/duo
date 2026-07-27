@@ -1,29 +1,23 @@
+"""Presence.
+
+Deliberately one handler. There is no registry of who is connected — presence
+here is a broadcast and nothing more — and this is the piece that makes that
+workable: whoever connects **second** misses the first one's `presence.join` and
+would otherwise believe they are alone.
+
+There used to be three more (`presence.ping`/`pong`, `presence.call`) written
+against a client that was never built. A handler no browser has ever sent is not
+a feature waiting to be finished, it is a message shape nobody is checking.
+"""
 from . import register
-
-
-@register("presence.ping")
-async def ping(consumer, payload):
-    """Client heartbeat. Answered directly so a partner's tab can tell the
-    difference between 'quiet' and 'gone'."""
-    await consumer.send_event("presence.pong", {"at": payload.get("at")})
 
 
 @register("presence.here")
 async def here(consumer, payload):
     """Answer a partner's arrival with "so am I".
 
-    Nothing on the server tracks who is connected — presence is a broadcast, not
-    a registry — so whoever connects *second* misses the first one's
-    `presence.join` and has no way to learn they are already there. The incumbent
-    answers, and both sides know. The client sends this exactly once per arrival
-    (see `static/js/waiting.js`), or the two of them would announce at each other
-    for as long as the page is open.
+    The client sends this exactly once per arrival (see `static/js/waiting.js`),
+    guarded — or the two of them announce at each other for as long as the page
+    is open.
     """
     await consumer.broadcast("presence.join", {"user": consumer.user.pk})
-
-
-@register("presence.call")
-async def call(consumer, payload):
-    """'I'm on the phone with you' flag — this app assumes a real call is
-    happening, so the room shows it."""
-    await consumer.broadcast("presence.call", {"user": consumer.user.pk, "on": bool(payload.get("on"))})

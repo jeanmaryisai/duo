@@ -113,7 +113,8 @@ judging step — because there is nothing left to audit.
 ## Layout
 
 ```
-config/              settings (base/dev/prod/test), asgi, websocket routing
+config/              settings (base/dev/prod/test), asgi, websocket routing,
+                     health.py (/healthz — Postgres + Redis, not just "alive")
 apps/accounts        the Player: a session row, no email, no password.
                      PlayerMiddleware replaces AuthenticationMiddleware.
 apps/couples         Couple + Membership, invite codes, the one permission check
@@ -212,6 +213,28 @@ was extracted precisely so the second realtime game did not have to copy the
 first one's loop — if you find yourself editing `core/`, check whether you are
 generalising something real or bolting on a special case.
 
+## Production
+
+`manage.py check --deploy` is clean; `tests/test_prod_settings.py` pins the
+failures that only appear on a live server, because each of them shows up as
+something other than what it is:
+
+| Setting | What it looks like when it is wrong |
+|---|---|
+| `SECURE_PROXY_SSL_HEADER` | the site is unreachable — a redirect loop between Django and the proxy |
+| `CSRF_TRUSTED_ORIGINS` | every form on the site answers 403, including pairing |
+| `SESSION_COOKIE_AGE` | **players and couples silently vanish** — the session *is* the identity, and Django's default is two weeks |
+| `SECURE_REDIRECT_EXEMPT` | the health probe reads 301 forever and the host calls a working container dead |
+
+`/healthz` touches Postgres and the channel layer and answers 503 with the
+reason. It has to touch both: a container that is listening but cannot reach
+Redis serves pages where every live game hangs on "waiting for your duo", and
+looks perfectly healthy to anything that only opens a socket.
+
+Deployment (Dokploy, and the shape any host needs) is in
+[`docs/DEPLOY.md`](docs/DEPLOY.md). The one hard constraint is **one web
+container**: the live sims are in process memory.
+
 ## Running it
 
 ```bash
@@ -232,7 +255,6 @@ once served 28-hour-old code while the logs looked fine.
   sticky routing per match. Fine for a single-process deployment for two people.
 - No chat rate limit beyond the mascot-movement throttle and the 1.2 s blast
   cooldown.
-- `chat.typing` / `presence.call` exist server-side with no client UI.
 - Désamorçage's fuse is only *checked* when somebody acts, plus a `check`
   action the client calls at zero. In a co-operative game there is nobody who
   gains by stalling, so this is deliberate rather than a hole.

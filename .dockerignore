@@ -23,7 +23,18 @@ db.sqlite3
 staticfiles/
 logs/
 
-# Tests
+# Tests, docs and agent notes. None of it can run or be read inside the
+# container — pytest is not even installed in the image — and everything that
+# ships is another megabyte to pull on every deploy.
+tests/
+docs/
+.claude/
+pytest.ini
+requirements-dev.txt
+Makefile
+ruff.toml
+.env.example
+.env.dokploy.example
 .pytest_cache/
 
 # IDE

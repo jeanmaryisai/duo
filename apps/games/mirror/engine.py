@@ -16,7 +16,7 @@ how many you get — is a dial the two of you set when you start.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from apps.games.core.engine import ActionError, BaseEngine, Event, Outcome, action
 from apps.games.core.registry import GameSpec
@@ -31,7 +31,7 @@ class MirrorEngine(BaseEngine):
     # Overridable in tests, so a look can be made to have expired already.
     @staticmethod
     def _now() -> datetime:
-        return datetime.now(timezone.utc)
+        return datetime.now(UTC)
 
     def initial_state(self, match) -> dict:
         size = self._size(match)

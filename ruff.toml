@@ -1,0 +1,46 @@
+# What `make lint` enforces.
+#
+# Chosen to catch mistakes, not to impose a house style. Every comment in this
+# codebase is hand-wrapped to explain a decision, and a formatter that rewraps
+# them would be trading the thing that makes the code readable for consistency
+# nobody asked for. So: no line-length rule, no formatter, and the rules below
+# are the ones whose findings are all real.
+
+target-version = "py313"
+line-length = 100          # advisory; E501 is not selected
+
+[lint]
+select = [
+    "F",      # pyflakes — unused imports, undefined names, dead assignments
+    "I",      # import order, so a new import lands somewhere predictable
+    "B",      # bugbear — mutable defaults, loop-variable capture, real traps
+    "UP",     # stop using what the current Python replaced
+    "SIM",    # obvious simplifications
+    "RUF100", # a `# noqa` that no longer suppresses anything is a lie about
+              # the code, and there were thirteen of them
+]
+
+ignore = [
+    # Django's own idiom: `REQUIRED_FIELDS: list[str] = []`, `handlers = {}` on
+    # a metaclass-built engine. These are class *configuration*, not shared
+    # mutable state, and rewriting them as ClassVar buys nothing.
+    "RUF012",
+    # `B008` fires on Django/dataclass `field(default_factory=…)` patterns that
+    # are the documented way to do it.
+    "B008",
+    # Both of these trade a readable shape for a compact one. `SIM103` wants a
+    # sequence of named guard clauses collapsed into `return not (...)`, and
+    # `SIM108` wants a two-branch if/else rewritten as a nested ternary. In both
+    # places the long form is the one you can read once and be sure of.
+    "SIM103",
+    "SIM108",
+]
+
+[lint.per-file-ignores]
+# Settings modules are `from .base import *` by design — that is how Django
+# environment layering works, and the star import is the point.
+"config/settings/*.py" = ["F403", "F405"]
+# Tests unpack a whole fixture (`engine, match, a, b = make_match()`) and use
+# what they need. Naming the unused half `_b` would make the fixture harder to
+# read to satisfy a linter.
+"tests/*.py" = ["F841"]

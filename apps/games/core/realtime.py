@@ -23,6 +23,7 @@ import asyncio
 import json
 import logging
 import time
+from contextlib import suppress
 from dataclasses import dataclass, field
 
 from channels.db import database_sync_to_async
@@ -52,7 +53,7 @@ log = logging.getLogger(__name__)
 #: Every manager ever built. Only used by the test suite, which has to be able
 #: to clear process-global state between tests for *all* realtime games rather
 #: than naming them one by one.
-MANAGERS: list["SimManager"] = []
+MANAGERS: list[SimManager] = []
 
 
 @dataclass
@@ -99,7 +100,7 @@ class SimSession:
                     await self.publish(self.sim.snapshot())
         except asyncio.CancelledError:  # pragma: no cover
             raise
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("Simulation %s crashed", self.match_id)
 
     async def publish(self, snapshot: dict) -> None:
@@ -107,7 +108,9 @@ class SimSession:
         for consumer in list(self.subscribers):
             try:
                 await consumer.send_snapshot(snapshot)
-            except Exception:  # noqa: BLE001 - a closed socket must not stop the sim
+            # Broad on purpose: one closed socket must never stop the
+            # simulation for the player who is still watching.
+            except Exception:
                 dead.append(consumer)
         for consumer in dead:
             self.subscribers.discard(consumer)
@@ -119,7 +122,7 @@ class SimSession:
         for consumer in list(self.subscribers):
             try:
                 await consumer.send_control(event_type, payload or {})
-            except Exception:  # noqa: BLE001
+            except Exception:      # same as `publish`: a dead socket is not an outage
                 dead.append(consumer)
         for consumer in dead:
             self.subscribers.discard(consumer)
@@ -261,12 +264,12 @@ class SimConsumer(AsyncWebsocketConsumer):
         # enough because the match closes on the first call and rejects the
         # second (`match.is_open` is False by then). This is the server-side
         # settle path — the only place a realtime result can be posted from.
-        try:
+        # Both of those mean "somebody already settled it", which is the normal
+        # case: the second consumer's call arrives after the match has closed.
+        with suppress(ActionError, Match.DoesNotExist):
             await database_sync_to_async(apply_system_result)(
                 self.match_id, self.score_from(snapshot), snapshot.get("winner"),
             )
-        except (ActionError, Match.DoesNotExist):
-            pass
         self.manager.drop(self.match_id)
 
     @database_sync_to_async

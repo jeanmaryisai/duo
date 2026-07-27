@@ -203,7 +203,6 @@ export function mountShootout({ canvas, matchId, you, veil, hud, aimPad, fullscr
   surface.style.touchAction = 'none';
 
   const me = () => (next?.players || []).find((p) => p.id === you);
-  const cooling = () => (me()?.cool ?? 0) > 0;
 
   function reset() {
     aim.dragging = false;

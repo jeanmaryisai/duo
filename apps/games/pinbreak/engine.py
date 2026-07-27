@@ -315,7 +315,7 @@ class PinBreakEngine(BaseEngine):
             if recorded != truth:
                 rows.append({"index": index, "code": attempt["code"],
                              "marks": list(recorded), "actual": truth,
-                             "cases": [i + 1 for i, (a, b) in enumerate(zip(recorded, truth)) if a != b]})
+                             "cases": [i + 1 for i, (a, b) in enumerate(zip(recorded, truth, strict=True)) if a != b]})
         return rows
 
     # --- projection -------------------------------------------------------

@@ -186,7 +186,7 @@ class Input:
     brake: float = 0.0     # 0..1
 
     @classmethod
-    def parse(cls, raw: dict) -> "Input":
+    def parse(cls, raw: dict) -> Input:
         def clamp(v, lo, hi):
             try:
                 value = float(v)

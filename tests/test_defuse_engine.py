@@ -8,7 +8,7 @@ browser's.
 from __future__ import annotations
 
 import types
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -184,7 +184,7 @@ def test_defusing_every_module_finishes_the_match():
 def test_the_deadline_is_the_servers_and_a_late_move_explodes(monkeypatch):
     engine, match, a, b = make_match(seconds=60)
     arm(engine, match, a, b)
-    late = datetime.now(timezone.utc) + timedelta(seconds=61)
+    late = datetime.now(UTC) + timedelta(seconds=61)
     monkeypatch.setattr(DefuseEngine, "_now", staticmethod(lambda: late))
 
     who, _ = holder(engine, match, 0)
@@ -205,7 +205,7 @@ def test_check_settles_a_burnt_out_fuse(monkeypatch):
     engine, match, a, b = make_match(seconds=30)
     arm(engine, match, a, b)
     monkeypatch.setattr(DefuseEngine, "_now",
-                        staticmethod(lambda: datetime.now(timezone.utc) + timedelta(minutes=5)))
+                        staticmethod(lambda: datetime.now(UTC) + timedelta(minutes=5)))
     outcome = engine.dispatch(match, b, "check", {})
     assert outcome.finished is True
     assert match.state["boom"] is True

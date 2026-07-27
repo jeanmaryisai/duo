@@ -69,7 +69,8 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = "config.urls"
-WSGI_APPLICATION = "config.wsgi.application"
+# ASGI only. There is no WSGI entry point: half this app is websockets, and a
+# WSGI server would serve the other half while silently dropping them.
 ASGI_APPLICATION = "config.asgi.application"
 
 TEMPLATES = [
@@ -103,6 +104,17 @@ AUTH_USER_MODEL = "accounts.User"
 # authenticate against. Identity is a session row (apps/accounts/middleware.py)
 # and access control is room membership.
 AUTHENTICATION_BACKENDS: list[str] = []
+
+# **The session is the identity.** There is no account to log back into: when
+# the cookie expires the player is gone, and with them their name, their mascot
+# and their half of the couple. Django's two-week default would quietly delete
+# your duo every fortnight — which is a data-loss bug, not a session policy.
+#
+# A year, rolled on every request, so it only ever runs out on a browser nobody
+# has opened in twelve months. The extra write per request is one row for two
+# people; the alternative is re-pairing with a new code.
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 365
+SESSION_SAVE_EVERY_REQUEST = True
 
 LANGUAGE_CODE = "fr-ca"
 TIME_ZONE = "America/Toronto"

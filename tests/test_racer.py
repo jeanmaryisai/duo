@@ -52,8 +52,8 @@ def test_every_circuit_fits_inside_the_world(name):
     against an invisible wall — and the fastest line would be to lean on it."""
     circuit = Track([1, 2], track_name=name)
     for x, y in circuit.line:
-        assert T.WORLD_MARGIN <= x - circuit.half and x + circuit.half <= T.WORLD_W - T.WORLD_MARGIN
-        assert T.WORLD_MARGIN <= y - circuit.half and y + circuit.half <= T.WORLD_H - T.WORLD_MARGIN
+        assert x - circuit.half >= T.WORLD_MARGIN and x + circuit.half <= T.WORLD_W - T.WORLD_MARGIN
+        assert y - circuit.half >= T.WORLD_MARGIN and y + circuit.half <= T.WORLD_H - T.WORLD_MARGIN
 
 
 @pytest.mark.parametrize("name", list(TRACKS))

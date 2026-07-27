@@ -109,3 +109,20 @@ def test_it_knows_tls_is_terminated_upstream():
     assert prod.SECURE_PROXY_SSL_HEADER == ("HTTP_X_FORWARDED_PROTO", "https")
     assert prod.SECURE_SSL_REDIRECT is True
     assert prod.SESSION_COOKIE_SECURE and prod.CSRF_COOKIE_SECURE
+
+
+def test_the_health_probe_is_exempt_from_the_https_redirect():
+    """It runs inside the network over plain http. Without the exemption every
+    check reads 301 instead of the answer, and the host calls a perfectly
+    healthy container dead — forever, since a 301 never becomes a 200."""
+    assert r"^healthz$" in load_prod().SECURE_REDIRECT_EXEMPT
+
+
+# --- the session *is* the identity -----------------------------------------
+def test_a_session_outlives_a_fortnight():
+    """There is no account to log back into: when the cookie expires the player
+    is gone, and with them their name, their mascot and their half of the
+    couple. Django's two-week default is a data-loss bug in this app."""
+    prod = load_prod()
+    assert prod.SESSION_COOKIE_AGE >= 60 * 60 * 24 * 180
+    assert prod.SESSION_SAVE_EVERY_REQUEST is True, "…and it has to roll, not just be long"

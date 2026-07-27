@@ -34,7 +34,7 @@ it is right now only works about three times in ten.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 # --- the gym, in metres -----------------------------------------------------
 # Real measurements, because a court built to invented proportions is a court
@@ -119,7 +119,7 @@ class Shot:
     power: float = 0.5       # 0 .. 1
 
     @classmethod
-    def parse(cls, raw: dict) -> "Shot":
+    def parse(cls, raw: dict) -> Shot:
         return cls(aim=clamp(raw.get("aim", 0.0), -1.0, 1.0),
                    power=clamp(raw.get("power", 0.5), 0.0, 1.0))
 

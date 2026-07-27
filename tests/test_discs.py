@@ -77,7 +77,7 @@ def test_every_layout_is_symmetric_about_the_wall(name):
     """You shoot from opposite ends, so an asymmetric board hands one of you an
     easier game. Every obstacle must have a partner mirrored across the wall."""
     table = physics.layout(name)
-    mirror_y = lambda y: physics.H - y  # noqa: E731
+    mirror_y = lambda y: physics.H - y
 
     pegs = {(round(p.x, 3), round(p.y, 3), p.r, p.kick) for p in table.pegs}
     assert pegs == {(round(p.x, 3), round(mirror_y(p.y), 3), p.r, p.kick) for p in table.pegs}

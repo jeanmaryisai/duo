@@ -181,7 +181,7 @@ def _announce_closed(group: str, match_id: int, by: int, couple_id: int) -> None
             {"type": "room.event", "kind": "match.closed",
              "payload": {"id": match_id, "by": by}, "sender": None},
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.warning("Could not announce the end of match %s to couple %s", match_id, couple_id)
 
 
@@ -271,7 +271,7 @@ def broadcast_state(match_id: int) -> None:
                 f"user.{member.pk}",
                 {"type": "match.state", "payload": state_for(match, member)},
             )
-        except Exception:  # noqa: BLE001
+        except Exception:
             # A broken channel layer must never roll back a completed move;
             # the client re-syncs on its next reconnect.
             log.warning("Could not push match %s to user %s", match_id, member.pk)
@@ -303,5 +303,5 @@ def broadcast_match_open(match_id: int) -> None:
             match.couple.group_name,
             {"type": "room.event", "kind": "match.open", "payload": payload, "sender": None},
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.warning("Could not announce match %s to couple %s", match_id, match.couple_id)

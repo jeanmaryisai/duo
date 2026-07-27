@@ -77,15 +77,20 @@ services:
     restart: unless-stopped
     # Reachable by Traefik on the docker network; not published to the host.
     expose: ["8000"]
-    # Only that Daphne is listening. It deliberately does not fetch a page:
-    # prod sets SECURE_SSL_REDIRECT, so an HTTP request to 127.0.0.1 answers
-    # 301 to https and a naive check would report the app down forever.
+    # `/healthz` touches Postgres and Redis and answers 503 with the reason if
+    # either is unreachable. A socket check would pass in both cases — and a
+    # container that is listening but cannot reach Redis serves pages where
+    # every live game hangs on "waiting for your duo" forever.
+    #
+    # Over plain HTTP on purpose: prod exempts exactly this path from
+    # SECURE_SSL_REDIRECT (see config/settings/prod.py), so the probe reads the
+    # answer instead of a 301.
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import socket; socket.create_connection(('127.0.0.1', 8000), 3)\""]
-      interval: 15s
-      timeout: 5s
+      test: ["CMD-SHELL", "python -c \"import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=5)\""]
+      interval: 20s
+      timeout: 8s
       retries: 5
-      start_period: 40s
+      start_period: 45s
     networks: [duo-internal, dokploy-network]
     # ONE. The live games (the dogfight, the race, the disc table, the shooting
     # contest) keep their simulation in process memory — see `SimManager` in

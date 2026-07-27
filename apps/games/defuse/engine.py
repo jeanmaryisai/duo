@@ -9,7 +9,7 @@ purpose: this is the one game in duo where the opponent is the clock.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from apps.games.core.engine import ActionError, BaseEngine, Event, Outcome, action
 from apps.games.core.registry import GameSpec
@@ -31,7 +31,7 @@ class DefuseEngine(BaseEngine):
     # Overridable in tests so the fuse can be made to have burned out already.
     @staticmethod
     def _now() -> datetime:
-        return datetime.now(timezone.utc)
+        return datetime.now(UTC)
 
     def initial_state(self, match) -> dict:
         count = int(match.config.get("modules", 3))

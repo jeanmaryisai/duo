@@ -22,5 +22,7 @@ async def action(consumer, payload):
         await _apply(int(match_id), consumer.user, payload.get("action", ""), payload.get("payload", {}))
     except ActionError as exc:
         await consumer.send_event("match.error", {"match": match_id, "message": str(exc)})
-    except Exception:  # noqa: BLE001 - surfaced to the player, logged by Django
+    # Same last resort as the HTTP fallback in games/core/views.py: an engine
+    # bug becomes a message on the player's screen instead of a dead socket.
+    except Exception:
         await consumer.send_event("match.error", {"match": match_id, "message": "Action refusée."})

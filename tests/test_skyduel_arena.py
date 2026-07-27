@@ -15,7 +15,7 @@ import pytest
 from channels.db import database_sync_to_async
 
 from apps.games.core.services import create_match
-from apps.games.skyduel import arena_manager
+from apps.games.skyduel import consumers as skyduel_consumers
 from tests.support import (
     acreate_complete_couple,
     arena_communicator,
@@ -41,7 +41,7 @@ async def _first_result(*comms):
     async def _try(comm):
         try:
             return await recv_until(comm, "arena.result", timeout=3)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
     for frame in await asyncio.gather(*(_try(c) for c in comms)):
@@ -95,7 +95,7 @@ async def test_two_pilots_start_the_sim_and_the_result_settles():
 
     # Force a decided round: a round ends when someone runs out of lives, so
     # take B's last one and let the loop detect it.
-    session = arena_manager.manager._sessions[match.pk]
+    session = skyduel_consumers.manager._sessions[match.pk]
     session.sim.planes[b.pk].lives = 0
 
     result = await _first_result(comm_a, comm_b)

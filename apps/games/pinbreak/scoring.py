@@ -37,9 +37,9 @@ def grade(secret: str, guess: str) -> tuple[int, int]:
     """Returns (exact, misplaced) with correct handling of repeated symbols."""
     if len(secret) != len(guess):
         raise ValueError("Longueurs différentes.")
-    exact = sum(1 for a, b in zip(secret, guess) if a == b)
-    left = Counter(a for a, b in zip(secret, guess) if a != b)
-    right = Counter(b for a, b in zip(secret, guess) if a != b)
+    exact = sum(1 for a, b in zip(secret, guess, strict=True) if a == b)
+    left = Counter(a for a, b in zip(secret, guess, strict=True) if a != b)
+    right = Counter(b for a, b in zip(secret, guess, strict=True) if a != b)
     misplaced = sum((left & right).values())
     return exact, misplaced
 
@@ -57,12 +57,12 @@ def grade_marks(secret: str, guess: str) -> list[str]:
         raise ValueError("Longueurs différentes.")
     marks = [ABSENT] * len(guess)
     pool = Counter()
-    for index, (a, b) in enumerate(zip(secret, guess)):
+    for index, (a, b) in enumerate(zip(secret, guess, strict=True)):
         if a == b:
             marks[index] = EXACT
         else:
             pool[a] += 1
-    for index, (a, b) in enumerate(zip(secret, guess)):
+    for index, (_secret_symbol, b) in enumerate(zip(secret, guess, strict=True)):
         if marks[index] == EXACT:
             continue
         if pool[b] > 0:

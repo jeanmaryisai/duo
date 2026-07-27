@@ -1,4 +1,4 @@
-from .base import *  # noqa: F401,F403
+from .base import *
 
 DEBUG = False
 
@@ -12,10 +12,19 @@ SECRET_KEY = env("SECRET_KEY")
 DATABASES["default"] = env.db("DATABASE_URL")
 
 SECURE_SSL_REDIRECT = True
+# …except the health probe. It runs *inside* the network, over plain HTTP, and
+# without this exemption every check reads 301 instead of the answer — which a
+# host reads as "unhealthy" forever.
+SECURE_REDIRECT_EXEMPT = [r"^healthz$"]
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
 SECURE_HSTS_SECONDS = 31536000
 SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+# Only makes the domain *eligible* for the browser preload list; it submits
+# nothing. The commitment that actually matters was made on the line above —
+# with `INCLUDE_SUBDOMAINS`, no subdomain of this domain can serve plain HTTP
+# for a year, preload or not.
+SECURE_HSTS_PRELOAD = True
 # TLS is terminated by the reverse proxy, so the request Django sees arrives on
 # plain HTTP. Without this, `request.is_secure()` is False: SECURE_SSL_REDIRECT
 # then redirects every request to https, the proxy forwards it back as http, and

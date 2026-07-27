@@ -224,7 +224,8 @@ Du sprint de trois tours à la montagne de quatorze.
 ## La structure
 
 ```
-config/              réglages (base/dev/prod/test), asgi, routes websocket
+config/              réglages (base/dev/prod/test), asgi, routes websocket,
+                     /healthz
 apps/accounts        le joueur : une ligne de session, ni courriel ni mot de passe
 apps/couples         Couple + Membership, codes d'invitation, LA vérification d'accès
 apps/realtime        le fil, le registre de handlers socket, RoomConsumer, les blasts
@@ -302,7 +303,6 @@ make test                       # pytest
   demanderait du routage collant. Pour deux personnes, c'est très bien.
 - Pas de limite de débit sur le fil, au-delà du throttle des mascottes et du
   délai de 1,2 s entre deux blasts.
-- `chat.typing` et `presence.call` existent côté serveur, sans interface.
 - Un `Couple`, c'est exactement deux personnes. Jouer à quatre demande un vrai
   travail sur le modèle — c'est chiffré dans `docs/GAME_IDEAS.md`.
 - **Concours de tirs n'a jamais été joué à deux vraies personnes.** Il demande

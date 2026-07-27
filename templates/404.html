@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% comment %}
+Django's built-in 404 is a bare white page with "Not Found" on it, which on a
+site that is otherwise all dark green and pixel art reads as "the server is
+broken" rather than "that link is old". Most 404s here are one of two things: a
+match that has been finished or abandoned, or a room code that has been used.
+{% endcomment %}
+{% block title %}Introuvable · Duo{% endblock %}
+{% block content %}
+  <section class="stack card card--shared" style="max-width:52ch">
+    <h2 style="margin:0">Il n'y a rien ici</h2>
+    <p class="muted" style="margin:0">
+      Cette page n'existe pas, ou n'existe plus. Une partie terminée disparaît —
+      c'est normal, et c'est voulu.
+    </p>
+    <p style="margin:0">
+      <a class="btn btn-blend" href="{% url 'games:room' %}">Retour au salon</a>
+    </p>
+  </section>
+{% endblock %}

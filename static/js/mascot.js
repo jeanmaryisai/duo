@@ -28,7 +28,6 @@ import {
 // so hops, rotations and floating overlays (hearts, Zzz) have headroom without
 // clipping. The sprite's centre lands on the canvas centre.
 const V = 32;
-const SX = (V - SPRITE_W) / 2;        // sprite left within the canvas (=8)
 const SY = 7;                         // sprite top within the canvas
 const CX = V / 2;                     // sprite centre x on the canvas (=16)
 const CY = SY + SPRITE_H / 2;         // sprite centre y on the canvas (=16)

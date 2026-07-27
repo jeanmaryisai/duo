@@ -69,7 +69,9 @@ class PlayerAuthMiddleware:
         return await self.app(scope, receive, send)
 
 
-def PlayerAuthMiddlewareStack(app):  # noqa: N802 - mirrors Channels' naming
+# Capitalised like a class on purpose: it is a drop-in replacement for
+# Channels' own `AuthMiddlewareStack`, and matching its name is the point.
+def PlayerAuthMiddlewareStack(app):
     """Drop-in replacement for `AuthMiddlewareStack`."""
     from channels.sessions import SessionMiddlewareStack
 

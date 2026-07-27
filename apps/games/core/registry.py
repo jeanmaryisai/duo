@@ -6,8 +6,9 @@ editing core — that is the whole point of this indirection.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Iterable
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .engine import BaseEngine
@@ -46,7 +47,7 @@ class GameSpec:
     slug: str
     name: str
     tagline: str
-    engine: type["BaseEngine"]
+    engine: type[BaseEngine]
     template: str
     modes: tuple[GameMode, ...] = ()
     options: tuple[GameOption, ...] = ()

@@ -42,9 +42,3 @@ async def react(consumer, payload):
     data = await _toggle_reaction(payload.get("message"), consumer.user, emoji, consumer.couple)
     if data:
         await consumer.broadcast("chat.message", data)
-
-
-@register("chat.typing")
-async def typing(consumer, payload):
-    await consumer.broadcast("chat.typing", {"user": consumer.user.pk, "on": bool(payload.get("on"))},
-                             include_self=False)

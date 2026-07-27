@@ -40,7 +40,7 @@ async def _first_result(*comms):
     async def _try(comm):
         try:
             return await recv_until(comm, "race.result", timeout=3)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
     for frame in await asyncio.gather(*(_try(c) for c in comms)):

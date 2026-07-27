@@ -6,9 +6,11 @@ which map the sim should build, and how a final snapshot becomes a score.
 """
 from __future__ import annotations
 
-from apps.games.core.realtime import SimConsumer
+from apps.games.core.realtime import SimConsumer, SimManager
 
-from .arena_manager import manager
+from .sim import Arena
+
+manager = SimManager(Arena)
 
 
 class ArenaConsumer(SimConsumer):

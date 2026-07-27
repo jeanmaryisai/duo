@@ -15,7 +15,6 @@ import pytest
 
 from apps.games.defuse import bomb
 
-
 SEEDS = range(400)
 
 
