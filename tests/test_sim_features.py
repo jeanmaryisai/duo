@@ -367,22 +367,26 @@ def test_a_heavy_engine_turns_slower():
     assert turned(True) < turned(False)
 
 
-# --- aiming -----------------------------------------------------------------
-def test_a_plane_shoots_where_it_is_aimed_not_where_it_points():
-    """The second thumb stick (and the mouse on a laptop). Without it, one of
-    the two devices would always be the worse one to play on."""
+# --- the gun is bolted to the nose ------------------------------------------
+def test_a_plane_always_shoots_where_it_points():
+    """There is no aim any more, and that is the game: turning to face someone
+    *is* aiming. A free gun heading made a plane a gun turret that happened to be
+    moving, and made a laptop pilot and a phone pilot play two different games."""
     arena = _arena(map_name="ciel-ouvert")
-    plane = arena.planes[1]
-    plane.vx = plane.vy = 0.0
-    plane.angle = 0.0                       # nose pointing +x
-    plane.input = sim.Input(aim=math.pi / 2)  # guns pointing +y
-    arena._fire(plane)
+    for nose in (0.0, math.pi / 2, -2.1):
+        arena.bullets.clear()
+        plane = arena.planes[1]
+        plane.vx = plane.vy = 0.0
+        plane.angle = nose
+        plane.ammo = sim.MAGAZINE
+        plane.cooldown = 0.0
+        arena._fire(plane)
+        bullet = arena.bullets[-1]
+        flight = math.atan2(bullet.vy, bullet.vx)
+        assert abs((flight - nose + math.pi) % (2 * math.pi) - math.pi) < 1e-6
 
-    bullet = arena.bullets[-1]
-    assert bullet.vy > 0 and abs(bullet.vx) < 1e-6
 
-
-def test_without_an_aim_a_plane_still_shoots_straight_ahead():
+def test_a_plane_shoots_straight_ahead():
     arena = _arena(map_name="ciel-ouvert")
     plane = arena.planes[1]
     plane.vx = plane.vy = 0.0
@@ -507,7 +511,15 @@ def test_the_snapshot_carries_ammunition_and_stamina():
     assert plane["stam"] == 1.0
 
 
-def test_a_nonsense_aim_is_ignored_rather_than_crashing():
-    parsed = sim.Input.parse({"aim": "nord-est"})
-    assert parsed.aim is None
-    assert sim.Input.parse({"aim": float("nan")}).aim is None
+def test_a_leftover_aim_in_the_payload_is_simply_ignored():
+    """An old client still sending `aim` must not crash the sim, and must not
+    resurrect a control that no longer exists."""
+    parsed = sim.Input.parse({"turn": 1, "aim": "nord-est", "firing": True})
+    assert (parsed.turn, parsed.firing) == (1.0, True)
+    assert not hasattr(parsed, "aim")
+
+
+def test_the_magazine_is_deep_enough_to_stay_in_a_fight():
+    """Seven made the reload the loudest thing in the game — you spent more of a
+    dogfight watching a bar refill than flying."""
+    assert sim.MAGAZINE == 20

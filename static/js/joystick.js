@@ -65,3 +65,45 @@ export function mountStick({ pad, knob, onChange, deadZone = 0.08 }) {
 export function isTouchDevice() {
   return matchMedia('(hover: none), (pointer: coarse)').matches;
 }
+
+const TOUCH_PREF = 'duo.touch';
+
+/** Whether the on-screen pads should be up.
+ *
+ *  Detection is a starting guess, not an answer. A tablet in a keyboard case
+ *  reports a coarse pointer and gets pads it does not want; a tablet held in two
+ *  hands reports the same thing and wants them badly. Only the person holding it
+ *  knows, so the guess is overridable and the choice is remembered.
+ */
+export function touchControlsOn() {
+  try {
+    const saved = localStorage.getItem(TOUCH_PREF);
+    if (saved === 'on') return true;
+    if (saved === 'off') return false;
+  } catch { /* private mode: fall through to detection */ }
+  return isTouchDevice();
+}
+
+/** Wire a button that flips the pads on and off.
+ *
+ *  `apply` is called immediately and on every change, so a game never has to
+ *  read the preference itself — it just says what to do with the answer.
+ */
+export function mountTouchToggle({ button, apply }) {
+  let on = touchControlsOn();
+
+  const paint = () => {
+    apply(on);
+    if (!button) return;
+    button.setAttribute('aria-pressed', String(on));
+    button.textContent = on ? 'Commandes tactiles' : 'Commandes clavier';
+  };
+
+  button?.addEventListener('click', () => {
+    on = !on;
+    try { localStorage.setItem(TOUCH_PREF, on ? 'on' : 'off'); } catch { /* ignore */ }
+    paint();
+  });
+
+  paint();
+}

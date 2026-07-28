@@ -11,7 +11,7 @@
                 and fires. Landscape, ideally full screen.
      · keys   — arrows/WASD to fly, the mouse aims, click or space fires.
 */
-import { isTouchDevice, mountStick } from '../joystick.js';
+import { mountStick, mountTouchToggle } from '../joystick.js';
 
 const W = 1600;
 const H = 900;
@@ -62,9 +62,8 @@ const shortestArc = (from, to) => {
 };
 const snap = (v) => Math.round(v / PX) * PX;
 
-export function mountSkyDuel({ canvas, matchId, you, veil, hud, pads, fullscreen, rotate }) {
+export function mountSkyDuel({ canvas, matchId, you, veil, hud, pads, fullscreen, rotate, touchToggle }) {
   const ctx = canvas.getContext('2d');
-  const touch = isTouchDevice();
 
   /* --- overlay ---------------------------------------------------------- */
   function showVeil(title, detail) {
@@ -105,8 +104,15 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, pads, fullscreen
   let next = null;
   let prevAt = 0;
   let nextAt = 0;
-  //  aim is an absolute gun heading; null means "straight ahead".
-  const input = { turn: 0, thrust: 0, firing: false, aim: null };
+  //  What goes on the wire. The gun is bolted to the nose, so there is no aim:
+  //  turning to face someone *is* aiming.
+  const input = { turn: 0, thrust: 0, firing: false };
+  //  Two sources, combined once per send. Letting the keyboard and the pads both
+  //  write `input` directly is how a released stick leaves the plane turning
+  //  forever: the stick stops reporting, nothing zeroes what it last wrote, and
+  //  the plane circles until you touch it again.
+  const key = { turn: 0, thrust: 0, fire: false };
+  const pad = { turn: 0, thrust: 0, fire: false };
   const keys = new Set();
   //  Touch steering: a heading to fly toward, plus how hard.
   const fly = { active: false, angle: 0, power: 0 };
@@ -244,9 +250,9 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, pads, fullscreen
     ArrowUp: 'thrust', KeyW: 'thrust', Space: 'fire', KeyJ: 'fire',
   };
   const readKeys = () => {
-    input.turn = (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0);
-    input.thrust = keys.has('thrust') ? 1 : 0;
-    input.firing = keys.has('fire') || mouseDown;
+    key.turn = (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0);
+    key.thrust = keys.has('thrust') ? 1 : 0;
+    key.fire = keys.has('fire') || mouseDown;
   };
   window.addEventListener('keydown', (event) => {
     const action = KEYMAP[event.code];
@@ -262,58 +268,67 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, pads, fullscreen
     readKeys();
   });
 
-  // The mouse is the laptop's right thumb stick: the guns follow the cursor,
-  // so a keyboard pilot can shoot sideways exactly like a phone pilot.
+  // A held key whose `keyup` never arrives leaves the plane turning forever —
+  // every alt-tab, every notification, every swipe to another app.
+  const dropKeys = () => { keys.clear(); mouseDown = false; readKeys(); };
+  window.addEventListener('blur', dropKeys);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) dropKeys(); });
+
+  // Clicking the sky is a trigger, nothing more. The mouse used to steer the
+  // guns independently of the plane, which made a laptop pilot a gun turret and
+  // a phone pilot a pilot — two different games at the same table.
   let mouseDown = false;
-  if (!touch) {
-    canvas.addEventListener('pointermove', (event) => {
-      const rect = canvas.getBoundingClientRect();
-      const wx = ((event.clientX - rect.left) / rect.width) * W;
-      const wy = ((event.clientY - rect.top) / rect.height) * H;
-      input.aim = Math.atan2(wrapDelta(wy - myView.y, H), wrapDelta(wx - myView.x, W));
-    });
-    canvas.addEventListener('pointerleave', () => { input.aim = null; });
-    canvas.addEventListener('pointerdown', () => { mouseDown = true; readKeys(); });
-    window.addEventListener('pointerup', () => { mouseDown = false; readKeys(); });
-  }
+  canvas.addEventListener('pointerdown', () => { mouseDown = true; readKeys(); });
+  window.addEventListener('pointerup', () => { mouseDown = false; readKeys(); });
 
-  /* --- touch: two thumb sticks ------------------------------------------ */
-  if (pads && touch) {
-    pads.hidden = false;
+  /* --- touch: one stick, two buttons ------------------------------------ */
+  if (pads) {
     const flyPad = pads.querySelector('[data-stick="fly"]');
-    const aimPad = pads.querySelector('[data-stick="aim"]');
-
     mountStick({
       pad: flyPad,
       knob: flyPad.querySelector('[data-knob]'),
       onChange: (s) => { fly.active = s.active; fly.angle = s.angle; fly.power = s.power; },
     });
 
-    mountStick({
-      pad: aimPad,
-      knob: aimPad.querySelector('[data-knob]'),
-      // Pushing the aim stick at all is the trigger — there is no third thumb
-      // to press a separate fire button with.
-      onChange: (s) => {
-        input.aim = s.power > 0.25 ? s.angle : null;
-        input.firing = s.power > 0.25;
-      },
-    });
+    // Held buttons rather than a second stick. The right thumb now presses two
+    // things instead of steering a gun that no longer exists.
+    const hold = (el, field) => {
+      if (!el) return;
+      const off = () => { pad[field] = field === 'fire' ? false : 0; };
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        el.setPointerCapture(e.pointerId);
+        pad[field] = field === 'fire' ? true : 1;
+      });
+      el.addEventListener('pointerup', off);
+      el.addEventListener('pointercancel', off);
+      window.addEventListener('blur', off);
+    };
+    hold(pads.querySelector('[data-button="fire"]'), 'fire');
+    hold(pads.querySelector('[data-button="thrust"]'), 'thrust');
+
+    mountTouchToggle({ button: touchToggle, apply: (on) => { pads.hidden = !on; } });
   }
 
-  /** Turn the "fly this way" stick into the turn/thrust the server expects. */
+  /** Turn the "fly this way" stick into the turn the server expects.
+   *
+   *  Zeroes itself when the stick is released — the whole reason `pad` exists
+   *  separately from `input`. */
   function applyFly() {
-    if (!fly.active || !next) return;
+    if (!fly.active || !next) { pad.turn = 0; return; }
     const me = next.planes.find((p) => p.id === you);
-    if (!me) return;
+    if (!me) { pad.turn = 0; return; }
     const diff = shortestArc(me.a, fly.angle);
     // A dead zone stops the plane wobbling when it is already on heading.
-    input.turn = Math.abs(diff) < 0.12 ? 0 : Math.sign(diff);
-    input.thrust = fly.power;
+    pad.turn = Math.abs(diff) < 0.12 ? 0 : Math.sign(diff);
   }
 
   setInterval(() => {
     applyFly();
+    // Either source may drive any control, and neither can strand the other.
+    input.turn = pad.turn || key.turn;
+    input.thrust = Math.max(pad.thrust, key.thrust);
+    input.firing = pad.fire || key.fire;
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'arena.input', payload: input }));
     }
@@ -402,8 +417,10 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, pads, fullscreen
     ctx.restore();
   }
 
-  /** A short barrel showing where the guns point — without it, twin-stick aim
-   *  is invisible and shots look like they come out sideways by accident. */
+  /** A short barrel on the nose. It used to show a free gun heading; the gun is
+   *  bolted to the nose now, so it is simply the muzzle — and it still earns its
+   *  place, because "which way am I pointing" is the only question in this game
+   *  and a triangle at speed does not always answer it. */
   function drawTurret(x, y, angle, ink) {
     if (angle == null) return;
     ctx.save();
@@ -526,7 +543,7 @@ export function mountSkyDuel({ canvas, matchId, you, veil, hud, pads, fullscreen
         });
         ctx.globalAlpha = 1;
         drawPlane(view, ink, plane.sh);
-        if (plane.id === you) drawTurret(view.x, view.y, input.aim, ink);
+        if (plane.id === you) drawTurret(view.x, view.y, view.a, ink);
       } else {
         trails.delete(plane.id);
       }

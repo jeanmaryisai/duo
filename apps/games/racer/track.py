@@ -181,8 +181,14 @@ DEFAULT_TRACK = "anneau"
 
 @dataclass
 class Input:
+    """Two numbers. **There is no throttle** — the car always accelerates.
+
+    Holding a gas pedal for the whole race is not a decision, it is a chore, and
+    on a phone it costs a thumb that would rather be steering. What is left is
+    the pair that actually decides a lap: where to point, and when to slow down.
+    """
+
     steer: float = 0.0     # -1 left, +1 right
-    throttle: float = 0.0  # 0..1
     brake: float = 0.0     # 0..1
 
     @classmethod
@@ -198,7 +204,6 @@ class Input:
 
         return cls(
             steer=clamp(raw.get("steer", 0), -1, 1),
-            throttle=clamp(raw.get("throttle", 0), 0, 1),
             brake=clamp(raw.get("brake", 0), 0, 1),
         )
 
@@ -383,10 +388,23 @@ class Track:
         car.angle = (car.angle + car.input.steer * TURN_RATE * authority * dt) % (2 * math.pi)
 
         fx, fy = math.cos(car.angle), math.sin(car.angle)
-        push = car.input.throttle * ACCEL * (BOOST_SCALE if car.boost > 0 else 1.0)
-        push -= car.input.brake * BRAKE
+        # Always on. See `Input`: there is no throttle to hold.
+        push = ACCEL * (BOOST_SCALE if car.boost > 0 else 1.0)
         car.vx += fx * push * dt
         car.vy += fy * push * dt
+
+        # The brake takes speed *out*; it does not push backwards.
+        #
+        # It used to be a negative term on `push`, which made it a reverse
+        # thruster with no floor: braking from a standstill accelerated the car
+        # backwards to 175 units/s in a second, and braking from 400 forwards
+        # left it doing **453 backwards** — faster than it had ever been going.
+        # Tapping the brake for a corner sent you back down the circuit.
+        if car.input.brake > 0:
+            along_now = car.vx * fx + car.vy * fy
+            shed = min(abs(along_now), BRAKE * car.input.brake * dt)
+            car.vx -= fx * math.copysign(shed, along_now)
+            car.vy -= fy * math.copysign(shed, along_now)
 
         # Tyres: scrub off whatever velocity is not pointing where the car is.
         # Grass and oil both cost grip, and the worse of the two wins — the

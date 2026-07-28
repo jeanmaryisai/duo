@@ -49,8 +49,13 @@ export function mountShootout({ canvas, matchId, you, veil, hud, aimPad, fullscr
   //  Behind and slightly above the shooters, looking down the court. A pinhole
   //  projection: everything scales by 1/(distance from the eye), which is the
   //  only thing that makes the hoop read as *far away* rather than as small.
-  const W = 1600;
-  const H = 900;
+  //  **Portrait.** This is the one view in the app that is naturally tall: you
+  //  are standing on a floor looking up at a ring. A 16:9 frame spent its width
+  //  on empty side wall and squeezed the only two things that matter — the ring
+  //  above and the shooters below — into a band in the middle. Held upright, the
+  //  same scene fills the phone.
+  const W = 900;
+  const H = 1500;
   const CAM_Y = 2.05;          // eye height, metres
   //  Well back, with a long lens to match. A camera close behind the shooters
   //  is the "natural" choice and it is wrong: at 3 m back the two of them are
@@ -58,9 +63,11 @@ export function mountShootout({ canvas, matchId, you, veil, hud, aimPad, fullscr
   //  and the thing you are aiming at is a smudge. Standing off and zooming in
   //  compresses that ratio — the ring gets bigger, the shooters get smaller,
   //  and the court stays readable.
-  const CAM_Z = -9.0;
-  const FOCAL = 1750;          // pixels per metre at one metre from the eye
-  const HORIZON = H * 0.42;
+  const CAM_Z = -14.0;
+  const FOCAL = 3640;          // pixels per metre at one metre from the eye
+  //  Higher up the frame than the middle: everything above it is wall and ring,
+  //  everything below is floor and shooters, and there is more floor than wall.
+  const HORIZON = H * 0.40;
   const SHOOTER_Z = 0.15;
 
   function project(x, y, z) {
@@ -279,36 +286,35 @@ export function mountShootout({ canvas, matchId, you, veil, hud, aimPad, fullscr
     if (!hud) return;
     hud.innerHTML = '';
 
+    // Yours on the left, always — the same end of the bar as the end of the
+    // court you are shooting from, on both phones.
+    const order = [...state.players].sort((a, b) => (a.id === you ? -1 : b.id === you ? 1 : 0));
+
+    const side = (player, index) => {
+      const box = document.createElement('div');
+      box.className = `table-hud__side${player.id === you ? ' is-me' : ''}`;
+      box.style.setProperty('--who', INK[state.players.indexOf(player) % INK.length]);
+      const made = document.createElement('strong');
+      made.textContent = `${player.made}`;
+      const meta = document.createElement('span');
+      meta.className = 'muted mono';
+      // Compact glyphs rather than words: on a 375-wide phone the spelt-out
+      // version wrapped to two lines, and this line has to fit beside a clock.
+      const tags = [`${player.shots} tirs`];
+      if (player.swishes) tags.push(`✦${player.swishes}`);
+      if (player.cool > 0) tags.push('◉');
+      meta.textContent = tags.join(' · ');
+      box.append(made, meta);
+      return box;
+    };
+
     const clock = document.createElement('div');
-    clock.className = 'shootout-clock';
+    clock.className = 'table-hud__clock';
     const left = Math.max(0, Math.ceil(state.left));
     clock.textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
     clock.classList.toggle('is-urgent', left <= 15);
 
-    const rows = document.createElement('div');
-    rows.className = 'shootout-scores';
-    state.players.forEach((player, index) => {
-      const side = document.createElement('div');
-      side.className = `arena-hud__side${player.id === you ? ' is-me' : ''}`;
-      side.style.setProperty('--who', INK[index % INK.length]);
-
-      const made = document.createElement('span');
-      made.className = 'arena-hud__lives';
-      made.textContent = `${player.made} PANIER${player.made > 1 ? 'S' : ''}`;
-      side.appendChild(made);
-
-      const meta = document.createElement('span');
-      meta.className = 'muted mono';
-      meta.style.fontSize = '.7rem';
-      const tags = [`${player.shots} tirs`];
-      if (player.swishes) tags.push(`${player.swishes} swish`);
-      if (player.cool > 0) tags.push('recharge');
-      meta.textContent = tags.join(' · ');
-      side.appendChild(meta);
-      rows.appendChild(side);
-    });
-
-    hud.append(clock, rows);
+    hud.append(side(order[0]), clock, side(order[1]));
   }
 
   /* --- the gym, painted once --------------------------------------------- */
@@ -335,13 +341,13 @@ export function mountShootout({ canvas, matchId, you, veil, hud, aimPad, fullscr
     }
     g.globalAlpha = 1;
     // High windows, because a gym is a room with light in the top of it.
-    for (let i = 0; i < 7; i += 1) {
-      const x = 90 + i * 210;
+    for (let i = 0; i < 4; i += 1) {
+      const x = 70 + i * 210;
       g.fillStyle = C.glassPane;
-      g.fillRect(snap(x), snap(H * 0.06), 42 * PX, 20 * PX);
+      g.fillRect(snap(x), snap(H * 0.05), 42 * PX, 20 * PX);
       g.fillStyle = C.glassHi;
-      g.fillRect(snap(x), snap(H * 0.06), 42 * PX, PX);
-      g.fillRect(snap(x + 20 * PX), snap(H * 0.06), PX, 20 * PX);
+      g.fillRect(snap(x), snap(H * 0.05), 42 * PX, PX);
+      g.fillRect(snap(x + 20 * PX), snap(H * 0.05), PX, 20 * PX);
     }
 
     // The floor: parquet boards drawn in perspective. Each board is a strip

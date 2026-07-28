@@ -1,9 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Nombre juste · Duo{% endblock %}
-{% block mascots %}{% endblock %}
 {% block content %}
-  {% comment %}This page lays out the full stage itself, so the corner dock is off.{% endcomment %}
   {% include "partials/line_stage.html" %}
 
   <section class="stack" data-nd-root>
@@ -57,7 +55,7 @@
     </div>
   </section>
 
-  {% include "partials/chat.html" %}
+  {% include "partials/chat.html" with no_mascots=True %}
 
   {{ bootstrap|json_script:"bootstrap" }}
   <script type="module">

@@ -8,7 +8,7 @@
                 the right. A car needs no aiming, so one stick is enough.
      · keys   — arrows/WASD, space to brake.
 */
-import { isTouchDevice, mountStick } from '../joystick.js';
+import { mountStick, mountTouchToggle } from '../joystick.js';
 
 const W = 1600;
 const H = 900;
@@ -76,9 +76,8 @@ function densify(line, step) {
   return out;
 }
 
-export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, rotate }) {
+export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, rotate, touchToggle }) {
   const ctx = canvas.getContext('2d');
-  const touch = isTouchDevice();
 
   function showVeil(title, detail) {
     if (!veil) return;
@@ -107,7 +106,7 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
   }
 
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const input = { steer: 0, throttle: 0, brake: 0 };
+  const input = { steer: 0, brake: 0 };
   const keys = new Set();
   const particles = [];
   let prev = null;
@@ -218,13 +217,14 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
   }
 
   /* --- keyboard --------------------------------------------------------- */
+  //  Two controls, because the car accelerates on its own: point it, and slow
+  //  it down. There is nothing to hold to go.
   const KEYMAP = {
     ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
-    ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', Space: 'brake',
+    ArrowDown: 'brake', KeyS: 'brake', Space: 'brake',
   };
   const readKeys = () => {
     input.steer = (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0);
-    input.throttle = keys.has('gas') ? 1 : 0;
     input.brake = keys.has('brake') ? 1 : 0;
   };
   window.addEventListener('keydown', (event) => {
@@ -241,9 +241,16 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
     readKeys();
   });
 
-  /* --- touch: a wheel and two pedals ------------------------------------ */
-  if (pads && touch) {
-    pads.hidden = false;
+  // A held key whose `keyup` never arrives leaves the car turning forever.
+  // That is what happens on every alt-tab, every notification, every swipe to
+  // another app: the browser stops delivering key events and the last `keydown`
+  // is the last thing the car heard.
+  const dropKeys = () => { keys.clear(); readKeys(); };
+  window.addEventListener('blur', dropKeys);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) dropKeys(); });
+
+  /* --- touch: a wheel and one pedal ------------------------------------- */
+  if (pads) {
     const wheel = pads.querySelector('[data-stick="wheel"]');
     mountStick({
       pad: wheel,
@@ -256,16 +263,24 @@ export function mountRacer({ canvas, matchId, you, veil, hud, pads, fullscreen, 
       },
     });
 
-    const hold = (el, key, value) => {
-      const on = () => { input[key] = value; };
+    const hold = (el, key) => {
       const off = () => { input[key] = 0; };
-      el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); on(); });
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        el.setPointerCapture(e.pointerId);
+        input[key] = 1;
+      });
       el.addEventListener('pointerup', off);
       el.addEventListener('pointercancel', off);
-      el.addEventListener('pointerleave', off);
+      // NOT `pointerleave`: the pad captures the pointer, so a thumb that slides
+      // off the button is still braking on purpose. Releasing there is how a
+      // pedal reads as sticky.
+      window.addEventListener('blur', off);
     };
-    hold(pads.querySelector('[data-pedal="gas"]'), 'throttle', 1);
-    hold(pads.querySelector('[data-pedal="brake"]'), 'brake', 1);
+    hold(pads.querySelector('[data-pedal="brake"]'), 'brake');
+
+    // Shown by preference, not by detection alone — see `touchControlsOn`.
+    mountTouchToggle({ button: touchToggle, apply: (on) => { pads.hidden = !on; } });
   }
 
   setInterval(() => {

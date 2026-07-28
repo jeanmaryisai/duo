@@ -37,7 +37,11 @@ BULLET_DAMAGE = 12.0
 
 #: Seven rounds, then you are reloading and defenceless. Holding the trigger is
 #: now a decision instead of the obvious thing to do all the time.
-MAGAZINE = 7
+#: Twenty, not seven. Seven made the reload the loudest thing in the game: you
+#: spent more of a dogfight watching a bar refill than flying. Twenty is enough
+#: to stay in a fight and still few enough that emptying the belt while chasing
+#: someone is a mistake you can make.
+MAGAZINE = 20
 RELOAD_TIME = 1.9
 
 #: The throttle is a sprint, not a cruise: a second and a half of full power
@@ -186,11 +190,15 @@ class Input:
     turn: float = 0.0  # -1 left, +1 right
     thrust: float = 0.0  # 0..1
     firing: bool = False
-    #: Absolute gun heading in radians, or None to shoot straight ahead.
-    #: This is the second thumb stick on a phone and the mouse on a laptop —
-    #: without it, one of the two devices would always be the worse one to
-    #: play on.
-    aim: float | None = None
+
+    #: **The gun points where the nose points.** There is no aim.
+    #:
+    #: There used to be a free gun heading — a second thumb stick on a phone, the
+    #: mouse on a laptop — so that neither device was the worse one to play on.
+    #: It made both of them worse. A plane that shoots sideways is not flying any
+    #: more, it is strafing, and the whole game is *turning to face someone*. Now
+    #: lining up the shot and lining up the plane are the same act, which is what
+    #: a dogfight is, and the right thumb has two buttons instead of a stick.
 
     @classmethod
     def parse(cls, raw: dict) -> Input:
@@ -200,19 +208,10 @@ class Input:
             except (TypeError, ValueError):
                 return 0.0
 
-        aim = raw.get("aim")
-        try:
-            aim = None if aim is None else float(aim)
-        except (TypeError, ValueError):
-            aim = None
-        if aim is not None and not math.isfinite(aim):
-            aim = None
-
         return cls(
             turn=clamp(raw.get("turn", 0), -1, 1),
             thrust=clamp(raw.get("thrust", 0), 0, 1),
             firing=bool(raw.get("firing")),
-            aim=aim,
         )
 
 
@@ -429,7 +428,7 @@ class Arena:
     def _fire(self, plane: Plane) -> None:
         # `spread` throws a three-shot fan; everything else is a single round.
         angles = (-0.17, 0.0, 0.17) if plane.has("spread") else (0.0,)
-        heading = plane.input.aim if plane.input.aim is not None else plane.angle
+        heading = plane.angle          # the gun is bolted to the nose
         nose_x = plane.x + math.cos(heading) * PLANE_RADIUS
         nose_y = plane.y + math.sin(heading) * PLANE_RADIUS
         for offset in angles:

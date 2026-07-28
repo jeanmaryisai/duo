@@ -149,66 +149,14 @@ a:hover { color: var(--paper); }
 .line-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .line-stage .mascot-layer { position: absolute; inset: 0; }
 
-/* The same stage, shrunk into the corner, for the seven game pages that have no
-   room for the full one. Bottom-*left*: the chat bubble owns bottom-right, and
-   these two must never sit on top of each other.
+/* The same stage, sized for the chat panel. It sits above the log, so it has to
+   be short: the conversation is what the panel is for. */
+.chat-stage {
+  height: 92px;
+  margin: 0 0 0.5rem;
+}
+.chat-stage .mascot { transform-origin: bottom center; scale: 0.7; }
 
-   It goes away in immersive mode. The dogfight and the race put a thumb stick
-   exactly here when they go full screen, and a mascot under your left thumb is
-   a mascot you drag around instead of steering. */
-.mascot-dock-wrap {
-  position: fixed;
-  left: 1rem;
-  bottom: 1rem;
-  z-index: 45;
-}
-.mascot-dock {
-  position: relative;
-  width: 168px;
-  height: 84px;
-  margin: 0;
-  opacity: 0.92;
-  box-shadow: 0 6px 18px rgba(4, 10, 7, 0.45);
-}
-.mascot-dock .mascot { transform-origin: bottom center; scale: 0.72; }
-body.is-immersive .mascot-dock-wrap { display: none; }
-
-/* The fold handle: two ink dots, which is what the card is *about* and so also
-   what it should look like when it is not there. */
-.mascot-dock__fold {
-  position: absolute;
-  right: -6px;
-  top: -8px;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid var(--edge);
-  background: var(--bark);
-  box-shadow: 0 2px 6px rgba(4, 10, 7, 0.5);
-}
-.mascot-dock__fold::before {
-  content: '';
-  display: block;
-  width: 12px;
-  height: 6px;
-  margin: 0 auto;
-  border-radius: 3px;
-  background: linear-gradient(90deg, var(--ink-one) 50%, var(--ink-two) 50%);
-}
-.mascot-dock__fold:hover { transform: none; background: var(--surface-hi); }
-.mascot-dock-wrap.is-folded .mascot-dock { display: none; }
-.mascot-dock-wrap.is-folded .mascot-dock__fold {
-  position: static;
-  width: 38px;
-  height: 38px;
-}
-
-@media (max-width: 640px) {
-  .mascot-dock-wrap { left: 0.75rem; bottom: 0.75rem; }
-  .mascot-dock { width: 132px; height: 68px; }
-  .mascot-dock .mascot { scale: 0.58; }
-}
 .mascot {
   position: absolute;
   width: 72px;
@@ -442,6 +390,11 @@ input.worded {
    the court and you drag upward from it, so the whole thing has to be on
    screen — the same lesson the disc table taught. */
 .court {
+  /* A side elevation of a court is wide by nature — the ring is 4.6 m away and
+     1 m up — so this one cannot become portrait the way the shooting contest
+     did. What it can do is stop pretending it needs a landscape phone: it takes
+     the full width it is given, the drag happens on the ball rather than on a
+     control bar, and everything else on the page stacks underneath. */
   width: min(100%, calc(72dvh * 1000 / 560));
   margin-inline: auto;
   aspect-ratio: 1000 / 560;
@@ -478,7 +431,7 @@ input.worded {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  width: min(72dvh / 1.5, calc(100vw - 3rem));
+  width: min(74dvh / 1.5, calc(100vw - 2.5rem));
   margin-inline: auto;
   font-family: var(--mono);
 }
@@ -850,6 +803,16 @@ input.worded {
   overflow: hidden;
 }
 .arena canvas { width: 100%; height: 100%; display: block; }
+
+/* The shooting contest is the one arena that is taller than it is wide: you are
+   standing on a floor looking up at a ring. Sized by HEIGHT so it fills a phone
+   held upright and never runs past the fold. */
+.arena--court {
+  aspect-ratio: 900 / 1500;
+  height: min(74dvh, calc((100vw - 2.5rem) * 1500 / 900));
+  width: auto;
+  margin-inline: auto;
+}
 /* Shown while a pilot is alone in the sky, so the canvas never just sits
    there looking broken. */
 .arena__veil {
@@ -1143,7 +1106,38 @@ body.is-immersive .dock { z-index: 60; }
    it in a corner instead of taking a column in the page.
    ========================================================================= */
 
-.dock { position: fixed; right: 1rem; bottom: 1rem; z-index: 50; }
+.dock {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 50;
+  /* Set by chat.js when the bubble is dragged. Left as `auto` until then, so an
+     untouched bubble keeps sitting in the corner however the window resizes. */
+  left: auto;
+  top: auto;
+  touch-action: none;
+}
+/* Put away. The bubble leaves a small handle rather than vanishing completely —
+   a chat you cannot get back is a chat you have lost. */
+.dock.is-away .dock__panel { display: none; }
+.dock.is-away .dock__toggle {
+  width: 26px;
+  height: 26px;
+  opacity: 0.45;
+  border-width: 2px;
+}
+.dock.is-away .dock__icon, .dock.is-away .dock__badge { display: none; }
+.dock.is-dragging { opacity: 0.85; }
+
+/* Grab handle on the panel's header: drag it and the whole dock follows. */
+.dock__head { cursor: grab; touch-action: none; }
+.dock__head:active { cursor: grabbing; }
+.dock__away {
+  width: 26px; height: 26px; padding: 0; line-height: 1;
+  border-radius: var(--radius-sm);
+  background: transparent; color: var(--dim); border: 1px solid var(--edge);
+}
+.dock__away:hover { background: var(--surface-hi); color: var(--paper); }
 
 .dock__toggle {
   position: relative;
@@ -1384,4 +1378,32 @@ body.is-shaking { animation: duo-shake 0.5s steps(5, end) 1; }
   border-radius: var(--radius);
   background: var(--bark);
   overflow: hidden;
+}
+
+
+/* --- a phone held upright ------------------------------------------------ *
+   Every game is meant to be playable this way, which means the chrome above the
+   board has to get out of the way. On a 375-wide screen the header, the mode
+   pill, the controls hint and the quit bar were taking a third of the height
+   before the game had drawn anything. */
+@media (max-width: 560px) {
+  /* The warning next to "Quitter la partie" is worth reading once, not on every
+     screen forever. The button still says what it does. */
+  .quit .dim { display: none; }
+  .quit { margin-bottom: 0.2rem; }
+
+  .topbar { padding: 0.6rem 0; margin-bottom: 0.7rem; }
+  h2 { font-size: 1.2rem; }
+
+  /* Keyboard hints belong to a device with a keyboard. */
+  .hide-touch { display: none; }
+
+  /* The arenas take the width they are given rather than a fixed aspect that
+     leaves letterboxing on a narrow screen. */
+  .arena--court { height: min(66dvh, calc((100vw - 1.6rem) * 1500 / 900)); }
+  .table { height: min(64dvh, calc((100vw - 1.6rem) * 1.5)); }
+  .shell { width: calc(100% - 1.6rem); }
+
+  /* Fold-out rules stay closed and out of the way until asked for. */
+  details.card { padding: 0.7rem 0.85rem; }
 }

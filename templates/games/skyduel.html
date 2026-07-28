@@ -6,8 +6,8 @@
     <div class="row">
       <h2 style="margin:0">Duel aérien</h2>
       <span class="pill mono">{{ spec.mode_label|default:match.mode }}</span>
-      <span class="pill mono hide-touch">← → voler · ↑ pousser · souris pour viser · clic pour tirer</span>
-      <span class="pill mono show-touch">Pouce gauche : voler · pouce droit : viser et tirer</span>
+      <span class="pill mono">← → tourner · ↑ accélérer · espace pour tirer</span>
+      <button type="button" class="btn-ghost" data-arena-touch aria-pressed="false">Commandes tactiles</button>
       <button type="button" class="btn-ghost" data-arena-fullscreen>Plein écran</button>
     </div>
 
@@ -40,18 +40,18 @@
       </div>
 
       {% comment %}
-      Two thumb sticks: fly with the left, aim and fire with the right. Hidden
-      unless the device is actually touch — a laptop keeps keyboard + mouse and
-      gets no fake joystick.
+      One stick and two buttons. The gun is bolted to the nose, so the right
+      thumb no longer steers a second thing — it presses. Shown by preference
+      rather than by detection alone, so a tablet can ask for them.
       {% endcomment %}
       <div class="pads" data-arena-pads hidden>
         <div class="stick stick--left">
           <div class="stick__pad" data-stick="fly"><i class="stick__knob" data-knob></i></div>
           <span class="stick__tag">voler</span>
         </div>
-        <div class="stick stick--right">
-          <div class="stick__pad stick__pad--fire" data-stick="aim"><i class="stick__knob" data-knob></i></div>
-          <span class="stick__tag">viser · tirer</span>
+        <div class="pedals">
+          <button type="button" class="pedal pedal--gas" data-button="thrust" aria-label="Accélérer">GAZ</button>
+          <button type="button" class="pedal pedal--brake" data-button="fire" aria-label="Tirer">TIRER</button>
         </div>
       </div>
     </div>
@@ -103,6 +103,7 @@
       hud: document.querySelector('[data-arena-hud]'),
       pads: document.querySelector('[data-arena-pads]'),
       fullscreen: document.querySelector('[data-arena-fullscreen]'),
+      touchToggle: document.querySelector('[data-arena-touch]'),
       matchId: {{ match.id }},
       you: {{ user.pk }},
     });

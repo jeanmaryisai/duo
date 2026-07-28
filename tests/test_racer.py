@@ -28,7 +28,9 @@ def drive(circuit: Track, seconds: float = 90.0, cars=None, skill: float = 1.0):
             want = math.atan2(ty - car.y, tx - car.x)
             delta = (want - car.angle + math.pi) % (2 * math.pi) - math.pi
             car.input.steer = max(-1, min(1, delta * 2.5))
-            car.input.throttle = skill if abs(delta) < 0.9 else 0.45 * skill
+            # The car accelerates on its own now, so "skill" is knowing when to
+            # brake rather than when to press.
+            car.input.brake = 0.0 if abs(delta) < 0.9 else (1.0 - skill * 0.4)
         circuit.step(1 / 40)
     return circuit
 
@@ -106,7 +108,6 @@ def test_oil_costs_grip_and_not_speed():
         circuit = Track([1], track_name="epingle")
         car = circuit.cars[1]
         spot = circuit.slicks[0] if oiled else None
-        car.input.throttle = 1.0
         for _ in range(400):
             if spot:
                 car.x, car.y = spot.x, spot.y
@@ -140,6 +141,45 @@ def test_entering_a_slick_is_announced():
     circuit.events.clear()
     circuit._check_oil(car)
     assert not circuit.events
+
+
+# --- the pedals -------------------------------------------------------------
+def test_the_car_drives_itself_forward():
+    """No throttle to hold. On a phone that is a thumb back for steering, and in
+    general holding a button for a whole race is a chore, not a decision."""
+    circuit = Track([1])
+    car = circuit.cars[1]
+    for _ in range(20):
+        circuit._step_car(car, 1 / 40)
+    assert car.speed > 100
+
+
+def test_the_brake_slows_the_car_and_stops_there():
+    """It used to be a negative term on the throttle, which made it a reverse
+    thruster with no floor: braking from 400 left the car doing 453 *backwards*,
+    faster than it had ever been going forwards. Tapping the brake for a corner
+    sent you back down the circuit."""
+    circuit = Track([1])
+    car = circuit.cars[1]
+    nose = (math.cos(car.angle), math.sin(car.angle))
+    car.vx, car.vy = nose[0] * 400, nose[1] * 400
+    car.input.brake = 1.0
+
+    for _ in range(120):
+        circuit._step_car(car, 1 / 40)
+        along = car.vx * nose[0] + car.vy * nose[1]
+        assert along >= -1e-6, f"the brake pushed the car backwards at {along:.0f}"
+    assert car.speed < 5, "and holding it brings the car to a stop"
+
+
+def test_braking_from_a_standstill_does_nothing_at_all():
+    circuit = Track([1])
+    car = circuit.cars[1]
+    car.vx = car.vy = 0.0
+    car.input.brake = 1.0
+    for _ in range(40):
+        circuit._step_car(car, 1 / 40)
+    assert car.speed < 1, f"braking from rest reached {car.speed:.0f} units/s"
 
 
 def test_a_long_race_gets_a_long_clock():
@@ -190,7 +230,6 @@ def test_progress_never_goes_backwards_across_the_line():
         tx, ty = circuit.checkpoints[car.next_cp]
         delta = (math.atan2(ty - car.y, tx - car.x) - car.angle + math.pi) % (2 * math.pi) - math.pi
         car.input.steer = max(-1, min(1, delta * 2.5))
-        car.input.throttle = 1.0
         circuit.step(1 / 40)
         now = circuit.progress(car)
         assert now >= seen - 1e-6, "progress went backwards"
@@ -213,7 +252,6 @@ def test_the_grass_is_slower_than_the_tarmac():
         circuit = Track([1])
         car = circuit.cars[1]
         spot = (20.0, 20.0) if off_track else tuple(circuit.line[0])
-        car.input.throttle = 1.0
         for _ in range(600):
             car.x, car.y = spot
             circuit._step_car(car, 1 / 40)
@@ -226,7 +264,6 @@ def test_the_grass_is_slower_than_the_tarmac():
 def test_a_boost_pad_makes_a_car_faster_than_its_normal_top_speed():
     circuit = Track([1])
     car = circuit.cars[1]
-    car.input.throttle = 1.0
     for _ in range(600):
         circuit._step_car(car, 1 / 40)
     flat_out = car.speed
@@ -266,8 +303,8 @@ def test_cars_push_each_other_apart_rather_than_overlapping():
 
 
 def test_nonsense_input_is_ignored_rather_than_crashing():
-    parsed = T.Input.parse({"steer": "gauche", "throttle": None, "brake": float("nan")})
-    assert (parsed.steer, parsed.throttle, parsed.brake) == (0.0, 0.0, 0.0)
+    parsed = T.Input.parse({"steer": "gauche", "brake": float("nan")})
+    assert (parsed.steer, parsed.brake) == (0.0, 0.0)
     assert T.Input.parse({"steer": 99}).steer == 1.0
 
 

@@ -11,9 +11,15 @@
       <button type="button" class="btn-ghost" data-shoot-fullscreen>Plein écran</button>
     </div>
 
+    {% comment %}
+    Above the canvas, not over it. Portrait puts the ring near the top and the
+    shooters near the bottom, which leaves the overlay sitting squarely on the
+    backboard — the one thing you are aiming at.
+    {% endcomment %}
+    <div class="table-hud" data-shoot-hud></div>
+
     <div class="arena arena--court">
       <canvas data-shoot></canvas>
-      <div class="arena-hud arena-hud--shootout" data-shoot-hud></div>
 
       <div class="arena__veil" data-shoot-veil>
         <strong>Échauffement…</strong>

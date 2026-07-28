@@ -12,10 +12,42 @@ same corner.
   </button>
 
   <section class="dock__panel" data-chat="panel" hidden>
-    <header class="dock__head">
+    {% comment %}
+    The header is also the grab handle: drag it and the whole dock moves. On a
+    phone the bubble sits in the corner a game may need, and "put it somewhere
+    else" beats "hope the corner is free".
+    {% endcomment %}
+    <header class="dock__head" data-chat="grip">
       <span class="eyebrow" style="margin:0">Le fil</span>
-      <button type="button" class="dock__close" data-chat="close" aria-label="Fermer">×</button>
+      <span style="margin-left:auto;display:flex;gap:.35rem">
+        <button type="button" class="dock__away" data-chat="away"
+                aria-label="Mettre le fil de côté" title="Mettre de côté">–</button>
+        <button type="button" class="dock__close" data-chat="close" aria-label="Fermer">×</button>
+      </span>
     </header>
+
+    {% comment %}
+    The mascots live *in* the conversation, not in a second floating card of
+    their own. As a corner card they sat on top of whatever a game put in that
+    corner — Miroir's grid runs right into it — and they belong here anyway:
+    this panel is already the place the two of you are, rather than the place
+    you are playing.
+
+    `no_mascots` is passed by the three pages that lay out the full stage in the
+    page itself (the room and the two deduction games). Two `[data-stage]`
+    elements would leave one of them permanently empty, since room.js binds to
+    the first.
+    {% endcomment %}
+    {% if not no_mascots %}
+      <div class="line-stage chat-stage" data-stage aria-hidden="true">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+          <path data-line="cable" d="" fill="none" stroke="var(--blend)" stroke-width="2"
+                stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+          <circle data-line="bead" r="4" fill="var(--warn)" opacity="0"/>
+        </svg>
+        <div class="mascot-layer"></div>
+      </div>
+    {% endif %}
 
     <div class="chat__log"></div>
 

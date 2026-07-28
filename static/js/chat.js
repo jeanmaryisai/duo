@@ -43,9 +43,73 @@ export function mountChat({ root, socket, bus, you, names }) {
     unread.textContent = String(missed);
     unread.hidden = missed === 0;
   }
-  toggle?.addEventListener('click', () => setOpen(!open));
+  toggle?.addEventListener('click', () => {
+    // Tapping the handle while it is put away brings it back rather than
+    // opening a panel nobody can see.
+    if (root.classList.contains('is-away')) { setAway(false); return; }
+    setOpen(!open);
+  });
   closeBtn?.addEventListener('click', () => setOpen(false));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) setOpen(false); });
+
+  /* --- put away, and move ----------------------------------------------
+     The dock is fixed over a corner, and on a phone that corner is often play
+     surface. Two answers, both remembered: shrink it to a handle, or drag it
+     somewhere else. */
+  const away = root.querySelector('[data-chat="away"]');
+  const grip = root.querySelector('[data-chat="grip"]');
+
+  function setAway(next) {
+    root.classList.toggle('is-away', next);
+    if (next) setOpen(false);
+    try { localStorage.setItem('duo.chat.away', next ? '1' : '0'); } catch { /* ignore */ }
+  }
+  away?.addEventListener('click', () => setAway(true));
+  try {
+    if (localStorage.getItem('duo.chat.away') === '1') setAway(true);
+  } catch { /* private mode */ }
+
+  function placeAt(x, y) {
+    // Kept whole on screen: a dock dragged half off is a dock you cannot grab
+    // again, and the only way back would be clearing site data.
+    const box = root.getBoundingClientRect();
+    const left = Math.max(8, Math.min(window.innerWidth - box.width - 8, x));
+    const top = Math.max(8, Math.min(window.innerHeight - box.height - 8, y));
+    Object.assign(root.style, {
+      left: `${Math.round(left)}px`, top: `${Math.round(top)}px`,
+      right: 'auto', bottom: 'auto',
+    });
+    try { localStorage.setItem('duo.chat.at', JSON.stringify([left, top])); } catch { /* ignore */ }
+  }
+
+  try {
+    const saved = JSON.parse(localStorage.getItem('duo.chat.at') || 'null');
+    if (Array.isArray(saved)) placeAt(saved[0], saved[1]);
+  } catch { /* ignore */ }
+  window.addEventListener('resize', () => {
+    // Re-clamp rather than re-place: rotating a phone can leave a remembered
+    // position outside the new viewport.
+    if (root.style.left) placeAt(parseFloat(root.style.left), parseFloat(root.style.top));
+  });
+
+  let drag = null;
+  const startDrag = (event) => {
+    // Not on the buttons inside the header.
+    if (event.target.closest('button')) return;
+    const box = root.getBoundingClientRect();
+    drag = { dx: event.clientX - box.left, dy: event.clientY - box.top };
+    root.classList.add('is-dragging');
+    grip.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  };
+  grip?.addEventListener('pointerdown', startDrag);
+  grip?.addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    placeAt(event.clientX - drag.dx, event.clientY - drag.dy);
+  });
+  const endDrag = () => { drag = null; root.classList.remove('is-dragging'); };
+  grip?.addEventListener('pointerup', endDrag);
+  grip?.addEventListener('pointercancel', endDrag);
 
   /* --- blasts ---------------------------------------------------------- */
   BLASTS.forEach((name) => {

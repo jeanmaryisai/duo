@@ -197,28 +197,6 @@ export function bootRoom({ stageEl, chatEl, you }) {
     button.addEventListener('click', () => socket.send('mascot.invite', { name: button.dataset.duet }));
   });
 
-  /* --- the mascot dock -------------------------------------------------
-     Fixed over the bottom-left of a game page, which on some games is play
-     surface — Miroir's grid runs into that corner. Foldable, and the choice is
-     remembered, so anyone who wants it gone gets it gone for good. */
-  const dock = document.querySelector('[data-dock]');
-  if (dock) {
-    const fold = dock.querySelector('[data-dock-fold]');
-    const apply = (folded) => {
-      dock.classList.toggle('is-folded', folded);
-      fold.setAttribute('aria-expanded', String(!folded));
-      fold.setAttribute('aria-label', folded ? 'Montrer les mascottes' : 'Réduire les mascottes');
-    };
-    let folded = false;
-    try { folded = localStorage.getItem('duo.dock') === 'folded'; } catch { /* private mode */ }
-    apply(folded);
-    fold.addEventListener('click', () => {
-      folded = !folded;
-      apply(folded);
-      try { localStorage.setItem('duo.dock', folded ? 'folded' : 'open'); } catch { /* ignore */ }
-    });
-  }
-
   // Blasts are page-wide, so they mount even on a page with no chat dock.
   bus.you = you;
   mountBlasts(bus);

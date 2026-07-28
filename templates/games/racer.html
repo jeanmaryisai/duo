@@ -6,8 +6,8 @@
     <div class="row">
       <h2 style="margin:0">Course</h2>
       <span class="pill mono">{{ spec.mode_label|default:match.mode }}</span>
-      <span class="pill mono hide-touch">← → tourner · ↑ accélérer · ↓ freiner</span>
-      <span class="pill mono show-touch">Volant à gauche · gaz et frein à droite</span>
+      <span class="pill mono">← → tourner · ↓ freiner · la voiture accélère seule</span>
+      <button type="button" class="btn-ghost" data-race-touch aria-pressed="false">Commandes tactiles</button>
       <button type="button" class="btn-ghost" data-race-fullscreen>Plein écran</button>
     </div>
 
@@ -27,8 +27,9 @@
       </div>
 
       {% comment %}
-      A wheel and two pedals. A car needs no aiming, so the right thumb gets
-      buttons rather than a second stick.
+      A wheel and one pedal. The car accelerates on its own, so there is no gas
+      to hold — which gives the right thumb nothing to do but brake, and that is
+      the whole point: on a phone a held button is a thumb you do not have.
       {% endcomment %}
       <div class="pads" data-race-pads hidden>
         <div class="stick stick--left">
@@ -37,13 +38,13 @@
         </div>
         <div class="pedals">
           <button type="button" class="pedal pedal--brake" data-pedal="brake" aria-label="Freiner">FREIN</button>
-          <button type="button" class="pedal pedal--gas" data-pedal="gas" aria-label="Accélérer">GAZ</button>
         </div>
       </div>
     </div>
 
     <p class="muted">
-      Les plaques dorées donnent un turbo. Hors de la piste, ça freine tout seul —
+      <strong>La voiture accélère toute seule.</strong> Tu la pointes et tu la
+      ralentis — c'est tout. Les plaques dorées donnent un turbo. Hors de la piste, ça freine tout seul —
       et vous pouvez vous pousser dans les virages.
     </p>
     <p class="muted">
@@ -73,6 +74,7 @@
       hud: document.querySelector('[data-race-hud]'),
       pads: document.querySelector('[data-race-pads]'),
       fullscreen: document.querySelector('[data-race-fullscreen]'),
+      touchToggle: document.querySelector('[data-race-touch]'),
       matchId: {{ match.id }},
       you: {{ user.pk }},
     });

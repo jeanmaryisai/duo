@@ -79,7 +79,7 @@
     </p>
   </section>
 
-  {% include "partials/chat.html" %}
+  {% include "partials/chat.html" with no_mascots=True %}
 
   {{ mode_configs|json_script:"mode-configs" }}
   <script type="module">
