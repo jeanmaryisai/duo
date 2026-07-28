@@ -9,6 +9,7 @@
       <span class="pill mono hide-touch">← → viser · ↑ ↓ force · espace tirer</span>
       <span class="pill mono show-touch">Glisse vers le haut pour tirer</span>
       <button type="button" class="btn-ghost" data-shoot-fullscreen>Plein écran</button>
+      <button type="button" class="info-dot" data-howto-open aria-label="Comment on joue" title="Comment on joue">i</button>
     </div>
 
     {% comment %}
@@ -27,8 +28,10 @@
       </div>
     </div>
 
-    <details class="card card--shared">
-      <summary>Comment on joue</summary>
+  </section>
+
+
+    {% include "partials/howto.html" %}
       <p class="muted" style="margin:.4rem 0 0">
         <strong>Personne n'attend personne.</strong> Vous êtes tous les deux face au
         panier et vous tirez autant que vous voulez pendant le temps affiché. Le plus
@@ -52,8 +55,7 @@
         aurait qu'une seule bonne force et le reste ne serait que de la répétition.
         Le mode <em>Panier fixe</em> existe pour ceux qui veulent justement ça.
       </p>
-    </details>
-  </section>
+    {% include "partials/howto_end.html" %}
 
   {% include "partials/chat.html" %}
 

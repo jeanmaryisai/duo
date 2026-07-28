@@ -11,21 +11,4 @@ Gesture icons are CSS pixel glyphs, not emoji — the chrome is pixel art.
   </svg>
   <div class="mascot-layer"></div>
 </div>
-<div class="stack" style="--step:.5rem">
-  <div class="row">
-    <span class="eyebrow" style="margin:0">Solo</span>
-    <button type="button" class="gest" data-gesture="wave"><i class="gi gi-wave"></i>Coucou</button>
-    <button type="button" class="gest" data-gesture="heart"><i class="gi gi-heart"></i>Cœur</button>
-    <button type="button" class="gest" data-gesture="poke"><i class="gi gi-poke"></i>Boop</button>
-    <button type="button" class="gest" data-gesture="spin"><i class="gi gi-spin"></i>Tourner</button>
-    <button type="button" class="gest" data-gesture="sulk"><i class="gi gi-sulk"></i>Bouder</button>
-    <button type="button" class="gest" data-gesture="cry"><i class="gi gi-cry"></i>Pleurer</button>
-    <button type="button" class="gest" data-gesture="sleep"><i class="gi gi-sleep"></i>Dodo</button>
-  </div>
-  <div class="row">
-    <span class="eyebrow" style="margin:0">À deux</span>
-    <button type="button" class="gest" data-duet="hug"><i class="gi gi-hug"></i>Câlin</button>
-    <button type="button" class="gest" data-duet="dance"><i class="gi gi-dance"></i>Danser</button>
-    <button type="button" class="gest" data-duet="highfive"><i class="gi gi-five"></i>Tape m'en cinq</button>
-  </div>
-</div>
+{% include "partials/gestures.html" %}

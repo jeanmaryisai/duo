@@ -9,6 +9,7 @@
       <span class="pill mono">← → tourner · ↑ accélérer · espace pour tirer</span>
       <button type="button" class="btn-ghost" data-arena-touch aria-pressed="false">Commandes tactiles</button>
       <button type="button" class="btn-ghost" data-arena-fullscreen>Plein écran</button>
+      <button type="button" class="info-dot" data-howto-open aria-label="Comment on joue" title="Comment on joue">i</button>
     </div>
 
     {% comment %}
@@ -60,8 +61,16 @@
       <span class="muted">3 vies chacun. Plus de vies, partie terminée.</span>
     </div>
 
-    <details class="card card--shared">
-      <summary>Caisses, boîtes mystère &amp; malédictions</summary>
+  </section>
+
+
+    {% include "partials/howto.html" %}
+      <p class="muted" style="margin:0 0 .6rem">
+        Trois vies chacun. <strong>← →</strong> pour tourner, <strong>↑</strong> pour
+        accélérer, <strong>espace</strong> pour tirer — le canon pointe toujours devant
+        l'avion, donc se tourner vers l'autre, c'est viser. Vingt balles, puis il faut
+        recharger.
+      </p>
       <p class="muted" style="margin:.2rem 0 .6rem">
         Une <strong>caisse</strong> montre ce qu'elle contient : elle est toujours bonne à prendre.
         Une <strong>boîte mystère</strong> (double contour, « ? ») est un pari — c'est là, et
@@ -83,8 +92,7 @@
       <p class="dim" style="margin:.5rem 0 0">
         Les murs et les rochers arrêtent les balles : mets-toi à l'abri, contourne, ressors.
       </p>
-    </details>
-  </section>
+    {% include "partials/howto_end.html" %}
 
   {% include "partials/chat.html" %}
 

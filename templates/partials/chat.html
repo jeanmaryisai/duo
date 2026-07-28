@@ -5,11 +5,18 @@ single bubble button with an unread count; open it is a panel anchored to the
 same corner.
 {% endcomment %}
 <div class="dock" data-chat-root>
+  {% comment %}
+  The bubble is also the handle: press and drag it anywhere. And it carries its
+  own × — putting it away should not require opening it first, since the reason
+  you want it gone is that it is in the way of something.
+  {% endcomment %}
   <button type="button" class="dock__toggle" data-chat="toggle"
           aria-expanded="false" aria-label="Ouvrir le fil">
     <span class="dock__icon" aria-hidden="true"></span>
     <span class="dock__badge" data-chat="unread" hidden>0</span>
   </button>
+  <button type="button" class="dock__dismiss" data-chat="away"
+          aria-label="Mettre le fil de côté" title="Mettre de côté">×</button>
 
   <section class="dock__panel" data-chat="panel" hidden>
     {% comment %}
@@ -19,11 +26,8 @@ same corner.
     {% endcomment %}
     <header class="dock__head" data-chat="grip">
       <span class="eyebrow" style="margin:0">Le fil</span>
-      <span style="margin-left:auto;display:flex;gap:.35rem">
-        <button type="button" class="dock__away" data-chat="away"
-                aria-label="Mettre le fil de côté" title="Mettre de côté">–</button>
-        <button type="button" class="dock__close" data-chat="close" aria-label="Fermer">×</button>
-      </span>
+      <button type="button" class="dock__close" data-chat="close"
+              style="margin-left:auto" aria-label="Fermer">×</button>
     </header>
 
     {% comment %}
@@ -33,10 +37,14 @@ same corner.
     this panel is already the place the two of you are, rather than the place
     you are playing.
 
-    `no_mascots` is passed by the three pages that lay out the full stage in the
-    page itself (the room and the two deduction games). Two `[data-stage]`
-    elements would leave one of them permanently empty, since room.js binds to
-    the first.
+    `no_mascots` is passed by the room, the one page that lays out the full
+    stage itself — it is where the two of you are when you are not playing, so
+    the line deserves the room. Two `[data-stage]` elements would leave one of
+    them permanently empty, since room.js binds to the first.
+
+    The gestures come along. A stage you can watch but not touch is an
+    ornament, and they used to be a wall of buttons across the top of Nombre
+    juste and Code secret, pushing the game itself below the fold on a phone.
     {% endcomment %}
     {% if not no_mascots %}
       <div class="line-stage chat-stage" data-stage aria-hidden="true">
@@ -47,6 +55,7 @@ same corner.
         </svg>
         <div class="mascot-layer"></div>
       </div>
+      {% include "partials/gestures.html" with compact=True %}
     {% endif %}
 
     <div class="chat__log"></div>

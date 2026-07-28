@@ -28,6 +28,12 @@ MODES = (
         config={"shots": 8, "tunnels": 1, "walk_back": True},
     ),
     GameMode(
+        slug="placement",
+        label="Tu poses, il tire",
+        description="C'est ton duo qui décide d'où tu tires, et toi d'où il tire. Six ballons chacun.",
+        config={"shots": 6, "tunnels": 1, "walk_back": False, "placed": True},
+    ),
+    GameMode(
         slug="dix",
         label="Série de dix",
         description="Dix ballons chacun, air calme. La partie longue, celle où on craque.",

@@ -1,0 +1,28 @@
+{% comment %}
+The rules, out of the way.
+
+Every game used to carry its rules on the page — a fold-out, or three
+paragraphs under the board. You read them once, on your first game, and then
+they took a fifth of a phone screen forever. So they live behind a dot now, and
+the board gets the page.
+
+Usage: put the dot in the header row yourself, and wrap the rules in this pair.
+This partial renders the dialog only — it used to render a button too, which
+meant every page carried two of them.
+
+    <button type="button" class="info-dot" data-howto-open
+            aria-label="Comment on joue">i</button>
+    …
+    {% include "partials/howto.html" %}
+      …rules…
+    {% include "partials/howto_end.html" %}
+
+A native <dialog>, so Escape closes it, the backdrop is free, and focus is
+trapped without a line of JavaScript.
+{% endcomment %}
+<dialog class="howto" data-howto>
+  <header class="howto__head">
+    <h3 style="margin:0">Comment on joue</h3>
+    <button type="button" class="dock__close" data-howto-close aria-label="Fermer">×</button>
+  </header>
+  <div class="howto__body">

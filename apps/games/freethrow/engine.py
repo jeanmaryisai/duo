@@ -12,6 +12,8 @@ easier ball than the other.
 """
 from __future__ import annotations
 
+import math
+
 from apps.games.core.engine import ActionError, BaseEngine, Event, Outcome, action
 from apps.games.core.registry import GameSpec
 
@@ -23,14 +25,27 @@ class FreeThrowEngine(BaseEngine):
     slug = "freethrow"
 
     def initial_state(self, match) -> dict:
-        return {
+        state = {
             # Nothing to lock in: the game is live from the first tap.
             "started": True,
             "turn": match.created_by_id,
             "index": 0,
             "shots": {str(u.pk): [] for u in match.couple.members()},
             "last": None,
+            #: Where the hoop has been put for the shot about to be taken, as a
+            #: 0..1 position along the range of distances. `None` means nobody
+            #: has placed it — only possible in the placing modes.
+            "spot": None,
         }
+        if self._placed(match):
+            # Somebody has to put the hoop down before anybody can shoot, and it
+            # is the person who is *not* shooting.
+            state["phase"] = "place"
+            state["turn"] = self.opponent_id(match, next(
+                u for u in match.couple.members() if u.pk == match.created_by_id))
+        else:
+            state["phase"] = "shoot"
+        return state
 
     # --- config -----------------------------------------------------------
     def _per_player(self, match) -> int:
@@ -39,6 +54,18 @@ class FreeThrowEngine(BaseEngine):
     def _distances(self, match):
         walk = match.config.get("walk_back")
         return physics.DISTANCES if walk else (physics.DISTANCES[0],)
+
+    @staticmethod
+    def _placed(match) -> bool:
+        """True in the modes where your duo chooses where the hoop goes.
+
+        It turns a game of repeating one shot into a game of two decisions: they
+        pick the hardest spot they think you can still make, and you have to make
+        it. Nobody can pick a spot that cannot be scored — the range is the same
+        four distances the walking hoop uses, all of them proven makeable in
+        `tests/test_freethrow.py`.
+        """
+        return bool(match.config.get("placed"))
 
     @staticmethod
     def _round_of(index: int) -> int:
@@ -51,17 +78,56 @@ class FreeThrowEngine(BaseEngine):
         return index // 2
 
     def _conditions(self, match, round_index: int) -> physics.Conditions:
-        return physics.conditions_for(
+        conditions = physics.conditions_for(
             seed=match.pk or 0,
             round_index=round_index,
             tunnels=int(match.config.get("tunnels", 0)),
             distances=self._distances(match),
         )
+        spot = match.state.get("spot")
+        if self._placed(match) and spot is not None:
+            # The air still comes from the round's seed — only the distance is
+            # theirs to choose. Otherwise placing the hoop would also be picking
+            # the weather, which is two powers where the mode wants one.
+            #
+            # And it is *continuous*, unlike the four seeded presets: the player
+            # touches the floor and the hoop plants there. Snapping to the
+            # nearest preset would move the basket away from the finger by up to
+            # thirty units, which reads as the tap having missed.
+            lo, hi = physics.DISTANCES[0], physics.DISTANCES[-1]
+            conditions = physics.Conditions(distance=lo + (hi - lo) * float(spot),
+                                            tunnels=conditions.tunnels)
+        return conditions
 
     # --- actions ----------------------------------------------------------
+    @action("place")
+    def place(self, match, actor, payload) -> Outcome:
+        """Put the hoop down for your duo's next shot."""
+        if not self._placed(match):
+            raise ActionError("Dans ce mode, le panier ne se déplace pas.")
+        if match.state.get("phase") != "place":
+            raise ActionError("Le panier est déjà posé.")
+        self.require_turn(match, actor)
+
+        try:
+            spot = float(payload["spot"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ActionError("Place illisible.") from exc
+        if not math.isfinite(spot):
+            raise ActionError("Place illisible.")
+
+        match.state["spot"] = max(0.0, min(1.0, spot))
+        match.state["phase"] = "shoot"
+        # Placed by one, shot by the other.
+        self.swap_turn(match, actor)
+        return Outcome(events=[Event("ft.placed", {"by": actor.pk,
+                                                   "spot": match.state["spot"]})])
+
     @action("shoot")
     def shoot(self, match, actor, payload) -> Outcome:
         self.require_turn(match, actor)
+        if match.state.get("phase") == "place":
+            raise ActionError("Ton duo doit d'abord poser le panier.")
         mine = match.state["shots"][str(actor.pk)]
         if len(mine) >= self._per_player(match):
             raise ActionError("Tu as tiré tous tes ballons.")
@@ -85,6 +151,11 @@ class FreeThrowEngine(BaseEngine):
 
         events = [Event("ft.shot", {"by": actor.pk, **summary})]
         self.swap_turn(match, actor)
+        if self._placed(match):
+            # Back to the other side of the pair: whoever just shot now places
+            # for their duo.
+            match.state["phase"] = "place"
+            match.state["spot"] = None
 
         finished = all(
             len(shots) >= self._per_player(match) for shots in match.state["shots"].values()
@@ -117,6 +188,11 @@ class FreeThrowEngine(BaseEngine):
             "shots": {uid: list(shots) for uid, shots in match.state["shots"].items()},
             "tally": {uid: self._tally(shots) for uid, shots in match.state["shots"].items()},
             "per_player": per_player,
+            # Who owes what. "place" means somebody has to put the hoop down
+            # before anybody can shoot; it is only ever set in the placing modes.
+            "phase": match.state.get("phase", "shoot"),
+            "placed": self._placed(match),
+            "spot": match.state.get("spot"),
             "index": index,
             # The round is what the header counts, because it is what the
             # conditions follow: "manche 3 sur 5", both of you in the same air.
@@ -142,6 +218,12 @@ class FreeThrowEngine(BaseEngine):
                 "rim_y": physics.RIM_Y, "rim_half": physics.RIM_HALF,
                 "board_top": physics.BOARD_TOP, "board_offset": physics.BOARD_OFFSET,
                 "rim_r": physics.RIM_R,
+                # Where a placed hoop is allowed to stand, in court x. The
+                # client needs it to map a touch onto `spot` — without it the
+                # tap and the basket disagree, and it would have to hardcode
+                # the same two numbers as the physics.
+                "place_lo": physics.SHOOT_X + physics.DISTANCES[0],
+                "place_hi": physics.SHOOT_X + physics.DISTANCES[-1],
             },
         }
 

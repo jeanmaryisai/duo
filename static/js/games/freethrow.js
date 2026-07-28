@@ -67,7 +67,6 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
     turn: root.querySelector('[data-ft="turn"]'),
     conditions: root.querySelector('[data-ft="conditions"]'),
     board: root.querySelector('[data-ft="board"]'),
-    readout: root.querySelector('[data-ft="readout"]'),
     hint: root.querySelector('[data-ft="hint"]'),
   };
   let current = bootstrap;
@@ -103,8 +102,12 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
   // While a shot is in the air nobody may aim: the ball on screen is the truth
   // being replayed, and a second shot would land on top of it.
   const busy = () => replay !== null;
-  const myTurn = () => current.state.turn === current.you
-    && current.status !== 'finished' && !busy();
+  const live = () => current.status !== 'finished' && !busy();
+  const mine = () => current.state.turn === current.you && live();
+  //: In the placing modes a turn is two moves — put the hoop down, then shoot —
+  //: and they belong to different people. `phase` says which is owed.
+  const placing = () => mine() && current.state.phase === 'place';
+  const myTurn = () => mine() && current.state.phase !== 'place';
 
   /* --- aiming: drag from the ball --------------------------------------- */
   function toWorld(event) {
@@ -115,6 +118,15 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
     };
   }
 
+  //: Where the finger is, as the 0…1 the `place` action wants. The legal span
+  //: comes from the server (`court.place_lo/hi`) so the tap and the physics
+  //: agree about where a hoop may stand.
+  let ghost = null;
+  function spotOf(event) {
+    const x = toWorld(event).x;
+    return Math.max(0, Math.min(1, (x - court.place_lo) / (court.place_hi - court.place_lo)));
+  }
+
   function setAim(event) {
     const p = toWorld(event);
     const dx = p.x - court.shoot_x;
@@ -122,19 +134,36 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
     // Only forward-and-up drags mean anything; a backwards drag is a slip.
     aim.angle = Math.max(5, Math.min(88, (Math.atan2(Math.max(dy, 0), Math.max(dx, 1)) * 180) / Math.PI));
     aim.power = Math.max(0, Math.min(1, Math.hypot(dx, dy) / (court.w * 0.40)));
-    paintReadout();
   }
 
   canvas.style.touchAction = 'none';
   canvas.addEventListener('pointerdown', (event) => {
+    // Placing is a drag along the floor, not a drag from the ball: the hoop
+    // follows the finger between the two posts and plants where it lifts.
+    if (placing()) {
+      event.preventDefault();
+      try { canvas.setPointerCapture(event.pointerId); } catch { /* synthetic */ }
+      ghost = spotOf(event);
+      return;
+    }
     if (!myTurn()) return;
     event.preventDefault();
     try { canvas.setPointerCapture(event.pointerId); } catch { /* synthetic */ }
     aim.dragging = true;
     setAim(event);
   });
-  canvas.addEventListener('pointermove', (event) => { if (aim.dragging) setAim(event); });
+  canvas.addEventListener('pointermove', (event) => {
+    if (ghost !== null) { ghost = spotOf(event); return; }
+    if (aim.dragging) setAim(event);
+  });
   const release = () => {
+    if (ghost !== null) {
+      socket.send('match.action', {
+        match: current.id, action: 'place', payload: { spot: ghost },
+      });
+      ghost = null;
+      return;
+    }
     if (!aim.dragging) return;
     aim.dragging = false;
     if (aim.power < 0.05) return;            // a tap is not a shot
@@ -144,13 +173,8 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
     });
   };
   canvas.addEventListener('pointerup', release);
-  canvas.addEventListener('pointercancel', () => { aim.dragging = false; });
+  canvas.addEventListener('pointercancel', () => { aim.dragging = false; ghost = null; });
 
-  function paintReadout() {
-    els.readout.textContent = myTurn()
-      ? `${Math.round(aim.angle)}° · ${Math.round(aim.power * 100)} %`
-      : '';
-  }
 
   /* --- the gym, painted once --------------------------------------------- */
   //  The hall never changes, and it is a few thousand blocks of parquet grain
@@ -289,6 +313,27 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
       }
       ctx.globalAlpha = 1;
     });
+  }
+
+  /** The floor a placed hoop may stand on, marching while you choose.
+   *
+   *  It is drawn because a placer's first move is otherwise to drag past the
+   *  end of the range and watch the basket stop dead somewhere they did not
+   *  point at — the limits have to be visible *before* they are hit. */
+  function drawPlaceStrip(now) {
+    const march = Math.floor(now / 70) % 4;
+    const y = court.floor - 3 * PX;
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = C.gold;
+    for (let i = 0; court.place_lo + i * PX <= court.place_hi; i += 1) {
+      if ((i + march) % 4 === 0) continue;
+      ctx.fillRect(snap(court.place_lo + i * PX), snap(y), PX, PX);
+    }
+    ctx.globalAlpha = 1;
+    // The two ends, so "this far and no further" is a mark and not a fade.
+    for (const x of [court.place_lo, court.place_hi]) {
+      ctx.fillRect(snap(x), snap(y - 3 * PX), PX, 7 * PX);
+    }
   }
 
   /** The hoop. Drawn in three layers — back rim, net, front rim — so the ball
@@ -523,10 +568,17 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
     }
 
     const conditions = replay || current.state.next;
-    const hoopX = court.shoot_x + (conditions.distance ?? current.state.next.distance);
+    let hoopX = court.shoot_x + (conditions.distance ?? current.state.next.distance);
+    // While you are placing, the hoop stands wherever your finger is: choosing
+    // that number *is* the move, so drawing the basket anywhere else during it
+    // shows the one number the placer is in the middle of replacing.
+    if (placing() && ghost !== null) {
+      hoopX = court.place_lo + (court.place_hi - court.place_lo) * ghost;
+    }
 
     buildHall();
     ctx.drawImage(hall, 0, 0);
+    if (placing()) drawPlaceStrip(now);
     drawTunnels(conditions.tunnels, now);
     // Behind the ball: the board and the back of the ring.
     drawHoop(hoopX, { behind: true, jolt: swing });
@@ -634,6 +686,11 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
     els.turn.textContent = state.status === 'finished'
       ? 'Partie terminée'
       : (state.state.turn === state.you ? 'À toi de tirer' : 'À ton duo');
+    const placingNow = state.state.phase === 'place';
+    if (placingNow) {
+      els.turn.textContent = state.status === 'finished' ? 'Partie terminée'
+        : (state.state.turn === state.you ? 'Pose le panier' : 'Ton duo pose le panier');
+    }
     els.turn.className = `turn ${state.state.turn === state.you ? 'turn--yours' : 'turn--theirs'}`;
     window.duo?.setTension(state.state.turn === state.you);
 
@@ -650,15 +707,19 @@ export function mountFreeThrow({ root, bus, socket, bootstrap }) {
     els.board.innerHTML = scoreboard(state);
     if (!busy()) {
       const opens = state.state.opens_round;
-      els.hint.textContent = state.status === 'finished'
-        ? ''
-        : state.state.turn === state.you
-          ? 'Glisse depuis le ballon vers le haut et vers l\'avant, puis lâche.'
-            + (opens ? ' Ton duo aura exactement le même tir.' : ' Même air que son tir.')
-          : (opens ? 'Regarde son tir — tu auras exactement le même.'
-                   : 'Ton duo tire dans le même air que toi.');
+      const yours = state.state.turn === state.you;
+      els.hint.textContent = state.status === 'finished' ? ''
+        : placingNow
+          ? (yours ? 'Glisse le panier le long du terrain, puis lâche : ton duo tirera de là.'
+                   : 'Ton duo place le panier pour ton tir.')
+          : yours
+            ? 'Glisse depuis le ballon vers le haut et vers l\'avant, puis lâche.'
+              + (state.state.placed ? ' Ton duo a choisi cette distance.'
+                : (opens ? ' Ton duo aura exactement le même tir.' : ' Même air que son tir.'))
+            : (state.state.placed ? 'Regarde le tir que tu lui as donné.'
+              : (opens ? 'Regarde son tir — tu auras exactement le même.'
+                       : 'Ton duo tire dans le même air que toi.'));
     }
-    paintReadout();
 
     // A new shot arrived: replay it. Includes your own, so both screens show
     // the same ball at the same time. The verdict comes when it lands.

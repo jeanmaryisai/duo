@@ -2,21 +2,14 @@
 {% load static %}
 {% block title %}Code secret · Duo{% endblock %}
 {% block content %}
-  {% include "partials/line_stage.html" %}
 
   <section class="stack" data-pb-root>
     <div class="row">
       <h2 style="margin:0">Code secret</h2>
       <span class="turn" data-pb="turn">…</span>
       <span class="muted mono" data-pb="rules">{{ match.config.length }} · {{ match.mode }}</span>
+      <button type="button" class="info-dot" data-howto-open aria-label="Comment on joue" title="Comment on joue">i</button>
     </div>
-
-    <p class="muted" style="max-width:64ch">
-      Tu proposes, <strong>ton duo corrige</strong> — il est le seul à voir son
-      code. Case <span class="case case--exact" style="width:1.4rem;height:1.4rem"></span> verte :
-      bien placée. Case <span class="case case--near" style="width:1.4rem;height:1.4rem"></span> jaune :
-      le bon symbole, mais ailleurs. Case vide : absent.
-    </p>
 
     <form class="card card--one row" data-pb="lock">
       <label for="pb-secret">Ton code</label>
@@ -75,7 +68,17 @@
     </div>
   </section>
 
-  {% include "partials/chat.html" with no_mascots=True %}
+
+    {% include "partials/howto.html" %}
+    <p class="muted" style="max-width:64ch">
+      Tu proposes, <strong>ton duo corrige</strong> — il est le seul à voir son
+      code. Case <span class="case case--exact" style="width:1.4rem;height:1.4rem"></span> verte :
+      bien placée. Case <span class="case case--near" style="width:1.4rem;height:1.4rem"></span> jaune :
+      le bon symbole, mais ailleurs. Case vide : absent.
+    </p>
+    {% include "partials/howto_end.html" %}
+
+  {% include "partials/chat.html" %}
 
   {{ bootstrap|json_script:"bootstrap" }}
   <script type="module">

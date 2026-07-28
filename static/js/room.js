@@ -7,6 +7,7 @@ import { Line } from './line.js';
 import { mountChat, mountFloaters } from './chat.js';
 import { mountBlasts } from './blast.js';
 import { mountWaiting } from './waiting.js';
+import { buzz, flourish, nudge, popMascot } from './attention.js';
 
 // Resolved hexes, not var(--…): the mascot sprite engine writes pixels into a
 // canvas and cannot resolve a CSS custom property. Kept in step with duo.css.
@@ -17,6 +18,8 @@ export function bootRoom({ stageEl, chatEl, you }) {
   const bus = createBus();
   const socket = new RoomSocket('/ws/room/', bus);
   const mascots = new Map();
+  //: Enough to rebuild a mascot outside the stage — see the pop-up below.
+  const skins = new Map();
   const names = {};
   let line = null;
   let ready = false;
@@ -91,6 +94,11 @@ export function bootRoom({ stageEl, chatEl, you }) {
     payload.members.forEach((member) => {
       if (!layer) { names[member.id] = member.name; return; }
       names[member.id] = member.name;
+      skins.set(member.id, {
+        skin: member.mascot,
+        style: member.style,
+        ink: member.ink === 'ink-two' ? INK_TWO : INK_ONE,
+      });
       const mascot = new Mascot({
         root: layer,
         skin: member.mascot,
@@ -162,8 +170,77 @@ export function bootRoom({ stageEl, chatEl, you }) {
     if (here) setTimeout(() => { window.location.href = '/room/'; }, 2500);
   });
 
-  bus.on('room.incoming', (message) => line?.pulse(message.author !== you));
+  bus.on('room.incoming', (message) => {
+    line?.pulse(message.author !== you);
+    // The bubble leans out and back. Only for *their* messages: your own
+    // arriving back from the server is not news.
+    if (message.author !== you) buzz(document.querySelector('[data-chat-root]'));
+  });
   bus.on('match.state', (state) => bus.emit(`match.state.${state.game}`, state));
+
+  /* --- where do I look? -------------------------------------------------
+     Everything below is a cue over state that already arrived; the board says
+     it too. See static/js/attention.js. */
+  //  What the arrow points at: the board on a game page, and on the room list
+  //  the card for that match — which is where you have to tap to go and look.
+  const board = (id) =>
+    document.querySelector('.arena, .table, .court, [data-pb-root], [data-nd-root], [data-df-root], [data-mr-root]')
+    || document.querySelector(`[data-match-id="${id}"]`);
+
+  //  A mascot gesture, when the stage is not on screen. On a game page the
+  //  mascots live inside the closed chat panel, so a wave lands in a box nobody
+  //  can see — which is the same as not waving.
+  const stageVisible = () => {
+    const el = document.querySelector('[data-stage]');
+    if (!el) return false;
+    const box = el.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < window.innerHeight;
+  };
+
+  bus.on('mascot.gesture', ({ user, name }) => {
+    if (user === you || stageVisible()) return;
+    const member = names[user];
+    popMascot({
+      name,
+      label: `${member || 'Ton duo'} te fait signe`,
+      build: (root) => {
+        const skin = skins.get(user);
+        return skin && new Mascot({ root, ...skin, mirrored: false });
+      },
+    });
+  });
+
+  //  Your duo did something in the game. If the board is on screen you can see
+  //  it happen; if it is not, an arrow says where.
+  let lastSeq = null;
+  bus.on('match.state', (state) => {
+    const events = state.events || [];
+    const latest = events[events.length - 1];
+    if (!latest || latest.seq === lastSeq) return;
+    const first = lastSeq === null;
+    lastSeq = latest.seq;
+    if (first || latest.actor === you || state.status === 'finished') return;
+    const target = board(state.id);
+    if (!target) return;
+    const box = target.getBoundingClientRect();
+    // Off screen, or the tab is not the one being looked at. `document.hidden`
+    // matters more than it sounds: the pop-up is still there when you come
+    // back, which is the whole point of it on a phone.
+    const offScreen = box.bottom < 40 || box.top > window.innerHeight - 40;
+    if (offScreen || document.hidden) nudge(`${names[latest.actor] || 'Ton duo'} vient de jouer`, target);
+  });
+
+  //  Somebody won.
+  const cheered = new Set();
+  bus.on('match.state', (state) => {
+    if (state.status !== 'finished' || cheered.has(state.id)) return;
+    cheered.add(state.id);
+    const won = state.winner === you;
+    flourish(won ? 'GAGNÉ' : (state.winner ? 'PERDU' : 'ÉGALITÉ'), won);
+    // The blast is the app's existing full-screen celebration; reusing it means
+    // winning looks like the thing you already send each other when happy.
+    if (won) bus.emit('room.blast', { user: you, name: 'confetti' });
+  });
 
   /* --- the end of a game ------------------------------------------------
      A match finishes over the socket, so the page that is open when it happens
@@ -196,6 +273,18 @@ export function bootRoom({ stageEl, chatEl, you }) {
   document.querySelectorAll('[data-duet]').forEach((button) => {
     button.addEventListener('click', () => socket.send('mascot.invite', { name: button.dataset.duet }));
   });
+
+  /* --- the rules, behind a dot ----------------------------------------- */
+  const howto = document.querySelector('[data-howto]');
+  if (howto) {
+    document.querySelectorAll('[data-howto-open]').forEach((button) =>
+      button.addEventListener('click', () => howto.showModal()));
+    howto.querySelectorAll('[data-howto-close]').forEach((button) =>
+      button.addEventListener('click', () => howto.close()));
+    // Clicking the backdrop closes it. The dialog itself fills its own box, so
+    // a click landing on the <dialog> element *is* a click on the backdrop.
+    howto.addEventListener('click', (event) => { if (event.target === howto) howto.close(); });
+  }
 
   // Blasts are page-wide, so they mount even on a page with no chat dock.
   bus.you = you;

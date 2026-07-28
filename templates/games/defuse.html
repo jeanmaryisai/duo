@@ -8,13 +8,8 @@
       <span class="fuse mono" data-df="clock">—:—</span>
       <span class="strikes mono" data-df="strikes"></span>
       <span class="steps" data-df="steps"></span>
+      <button type="button" class="info-dot" data-howto-open aria-label="Comment on joue" title="Comment on joue">i</button>
     </div>
-
-    <p class="muted" style="max-width:66ch">
-      Appelez-vous. À chaque module, l'un de vous tient la bombe et l'autre a le
-      manuel — et vous changez de rôle au module suivant. Aucun des deux écrans ne
-      suffit tout seul. Trois erreurs et ça explose.
-    </p>
 
     <div class="row">
       <button type="button" class="btn-blend" data-df="arm" aria-pressed="false">Je suis prêt</button>
@@ -29,6 +24,15 @@
 
     <div class="card card--shared" data-df="verdict" hidden></div>
   </section>
+
+
+    {% include "partials/howto.html" %}
+    <p class="muted" style="max-width:66ch">
+      Appelez-vous. À chaque module, l'un de vous tient la bombe et l'autre a le
+      manuel — et vous changez de rôle au module suivant. Aucun des deux écrans ne
+      suffit tout seul. Trois erreurs et ça explose.
+    </p>
+    {% include "partials/howto_end.html" %}
 
   {% include "partials/chat.html" %}
 

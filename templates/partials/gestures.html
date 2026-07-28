@@ -1,0 +1,27 @@
+{% comment %}
+What a mascot can be told to do.
+
+Split out of `line_stage.html` so it can follow the mascots into the chat panel:
+on a game page the stage lives in there, and a stage you can look at but not
+touch is an ornament. `room.js` binds these by attribute wherever they are.
+
+`compact` is passed by the panel, where the row is narrow and scrolls sideways.
+{% endcomment %}
+<div class="stack{% if compact %} gestures--compact{% endif %}" style="--step:.5rem">
+  <div class="row">
+    <span class="eyebrow" style="margin:0">Solo</span>
+    <button type="button" class="gest" data-gesture="wave"><i class="gi gi-wave"></i>Coucou</button>
+    <button type="button" class="gest" data-gesture="heart"><i class="gi gi-heart"></i>Cœur</button>
+    <button type="button" class="gest" data-gesture="poke"><i class="gi gi-poke"></i>Boop</button>
+    <button type="button" class="gest" data-gesture="spin"><i class="gi gi-spin"></i>Tourner</button>
+    <button type="button" class="gest" data-gesture="sulk"><i class="gi gi-sulk"></i>Bouder</button>
+    <button type="button" class="gest" data-gesture="cry"><i class="gi gi-cry"></i>Pleurer</button>
+    <button type="button" class="gest" data-gesture="sleep"><i class="gi gi-sleep"></i>Dodo</button>
+  </div>
+  <div class="row">
+    <span class="eyebrow" style="margin:0">À deux</span>
+    <button type="button" class="gest" data-duet="hug"><i class="gi gi-hug"></i>Câlin</button>
+    <button type="button" class="gest" data-duet="dance"><i class="gi gi-dance"></i>Danser</button>
+    <button type="button" class="gest" data-duet="highfive"><i class="gi gi-five"></i>Tape m'en cinq</button>
+  </div>
+</div>

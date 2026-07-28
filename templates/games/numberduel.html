@@ -2,19 +2,14 @@
 {% load static %}
 {% block title %}Nombre juste · Duo{% endblock %}
 {% block content %}
-  {% include "partials/line_stage.html" %}
 
   <section class="stack" data-nd-root>
     <div class="row">
       <h2 style="margin:0">Nombre juste</h2>
       <span class="turn" data-nd="turn">…</span>
+      <button type="button" class="info-dot" data-howto-open aria-label="Comment on joue" title="Comment on joue">i</button>
       <span class="muted mono">{{ match.config.min }} – {{ match.config.max }} · {{ match.mode }}</span>
     </div>
-
-    <p class="muted" style="max-width:60ch">
-      Appelez-vous. Dites votre essai à voix haute, écoutez la réponse, puis inscrivez-la ici.
-      L'application ne vous dira jamais si c'est plus haut ou plus bas — elle tient le carnet, c'est tout.
-    </p>
 
     <form class="card card--one row" data-nd="lock">
       <label for="nd-secret">Ton nombre</label>
@@ -55,7 +50,15 @@
     </div>
   </section>
 
-  {% include "partials/chat.html" with no_mascots=True %}
+
+    {% include "partials/howto.html" %}
+    <p class="muted" style="max-width:60ch">
+      Appelez-vous. Dites votre essai à voix haute, écoutez la réponse, puis inscrivez-la ici.
+      L'application ne vous dira jamais si c'est plus haut ou plus bas — elle tient le carnet, c'est tout.
+    </p>
+    {% include "partials/howto_end.html" %}
+
+  {% include "partials/chat.html" %}
 
   {{ bootstrap|json_script:"bootstrap" }}
   <script type="module">

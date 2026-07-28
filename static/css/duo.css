@@ -1129,15 +1129,24 @@ body.is-immersive .dock { z-index: 60; }
 .dock.is-away .dock__icon, .dock.is-away .dock__badge { display: none; }
 .dock.is-dragging { opacity: 0.85; }
 
-/* Grab handle on the panel's header: drag it and the whole dock follows. */
-.dock__head { cursor: grab; touch-action: none; }
-.dock__head:active { cursor: grabbing; }
-.dock__away {
-  width: 26px; height: 26px; padding: 0; line-height: 1;
-  border-radius: var(--radius-sm);
-  background: transparent; color: var(--dim); border: 1px solid var(--edge);
+/* Both the bubble and the panel header are grab handles. */
+.dock__head, .dock__toggle { touch-action: none; }
+.dock__head { cursor: grab; }
+.dock__head:active, .dock.is-dragging .dock__toggle { cursor: grabbing; }
+
+/* The bubble's own ×. Small, on the shoulder, and gone once it is put away —
+   at that point the handle *is* the way back. */
+.dock__dismiss {
+  position: absolute;
+  top: -2px; left: -6px;
+  width: 22px; height: 22px; padding: 0; line-height: 1;
+  border-radius: 50%;
+  font-size: 0.9rem;
+  background: var(--surface-hi); color: var(--muted);
+  border: 1px solid var(--edge);
 }
-.dock__away:hover { background: var(--surface-hi); color: var(--paper); }
+.dock__dismiss:hover { background: var(--ink-one); color: #2a0812; transform: none; }
+.dock.is-away .dock__dismiss { display: none; }
 
 .dock__toggle {
   position: relative;
@@ -1194,6 +1203,13 @@ body.is-immersive .dock { z-index: 60; }
   border-left: 4px solid var(--blend);
   border-radius: var(--radius);
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  /* The panel grows *upward* from the bubble, so without a ceiling it runs off
+     the top of a phone and takes its own header — and the × on it — with it.
+     `dvh` because the ceiling that matters is the one under the browser's own
+     chrome, which comes and goes as you scroll. */
+  max-height: calc(100vh - 88px);
+  max-height: calc(100dvh - 88px);
+  overflow: hidden;
 }
 .dock__head { display: flex; align-items: center; justify-content: space-between; }
 .dock__close {
@@ -1356,6 +1372,24 @@ body.is-shaking { animation: duo-shake 0.5s steps(5, end) 1; }
 .gest:hover { background: var(--surface-hi); border-color: var(--muted); }
 .gest .gi { color: var(--blend); }
 
+/* Inside the chat panel. Ten buttons that wrap in a 20rem column become five
+   rows and push the conversation off the bottom, so each row scrolls sideways
+   instead — the first three are reachable without thinking, the rest with a
+   flick, and the log keeps its height. */
+.gestures--compact .row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.gestures--compact .row::-webkit-scrollbar { display: none; }
+.gestures--compact .gest {
+  flex: 0 0 auto;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.85rem;
+}
+.gestures--compact .eyebrow { flex: 0 0 auto; }
+
 /* --- mascot picker ----------------------------------------------------- */
 .picker { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .picker > * { flex: 1 1 auto; }
@@ -1406,4 +1440,128 @@ body.is-shaking { animation: duo-shake 0.5s steps(5, end) 1; }
 
   /* Fold-out rules stay closed and out of the way until asked for. */
   details.card { padding: 0.7rem 0.85rem; }
+}
+
+
+/* --- the rules, behind a dot --------------------------------------------- *
+   You read them once, on your first game. Keeping them on the page after that
+   spends a fifth of a phone screen on something nobody is looking at. */
+.info-dot {
+  width: 26px; height: 26px; padding: 0; flex: none;
+  border-radius: 50%;
+  font-family: var(--display); font-weight: 700; font-size: 0.85rem;
+  background: transparent; color: var(--blend);
+  border: 1px solid color-mix(in srgb, var(--blend) 50%, transparent);
+}
+.info-dot:hover { background: var(--blend); color: #2b2100; }
+
+.howto {
+  width: min(56ch, calc(100vw - 2rem));
+  max-height: 80dvh;
+  overflow: auto;
+  padding: 1.1rem;
+  border: 1px solid var(--edge);
+  border-left: 4px solid var(--blend);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--paper);
+}
+.howto::backdrop { background: rgba(8, 14, 10, 0.72); }
+.howto__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.howto__body > p:first-child { margin-top: 0.4rem; }
+.howto > .btn-blend { margin-top: 0.8rem; }
+
+/* --- attention ----------------------------------------------------------- *
+   duo is two people on two phones who are usually not looking at the same thing
+   at the same time. Everything below exists to answer one question: something
+   happened somewhere else — where do I look? */
+
+/* A message landed. The bubble leans out and back, once. */
+.dock.is-buzzing .dock__toggle { animation: duo-buzz 0.75s ease-out 2; }
+@keyframes duo-buzz {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  20%      { transform: translateY(-5px) rotate(-9deg); }
+  45%      { transform: translateY(0) rotate(7deg); }
+  70%      { transform: translateY(-2px) rotate(-3deg); }
+}
+
+/* A pop-up that *points*. A toast in the corner tells you something changed; an
+   arrow tells you where, which is the actual question. */
+.nudge {
+  position: fixed;
+  z-index: 62;
+  max-width: min(20rem, calc(100vw - 2rem));
+  padding: 0.55rem 0.8rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-hi);
+  border: 1px solid var(--blend);
+  color: var(--paper);
+  font-size: 0.9rem;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  animation: duo-nudge-in 0.28s ease-out;
+}
+/* No target to point at: an ordinary toast, and no arrow to draw. */
+.nudge--toast { left: 50%; bottom: 5.5rem; translate: -50% 0; }
+.nudge--toast::after { display: none; }
+.nudge::after {
+  content: '';
+  position: absolute;
+  left: var(--arrow-x, 50%);
+  width: 0; height: 0;
+  border: 9px solid transparent;
+}
+.nudge--above::after { bottom: -18px; border-top-color: var(--blend); }
+.nudge--below::after { top: -18px; border-bottom-color: var(--blend); }
+@keyframes duo-nudge-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.96); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* A mascot doing something, when you are not looking at the stage. Drops in from
+   the top, plays, and leaves. */
+.mascot-pop {
+  position: fixed;
+  top: 0; left: 50%;
+  /* Centred here, not only inside the keyframes: an animation without
+     `forwards` hands the element back to its own styles when it ends, and a
+     `-50%` that lives only in the last frame is dropped at that moment — the
+     pop-up lands centred and then jumps half its width off the right edge. */
+  transform: translateX(-50%);
+  max-width: min(24rem, calc(100vw - 1.5rem));
+  z-index: 63;
+  display: flex; align-items: center; gap: 0.6rem;
+  padding: 0.5rem 0.9rem 0.6rem;
+  border: 1px solid var(--edge);
+  border-top: none;
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--surface);
+  box-shadow: 0 8px 20px rgba(4, 10, 7, 0.5);
+  animation: duo-drop-in 0.35s cubic-bezier(.2,1.4,.5,1);
+}
+.mascot-pop .mascot { position: relative; width: 56px; height: 56px; }
+@keyframes duo-drop-in {
+  from { transform: translate(-50%, -110%); }
+  to   { transform: translate(-50%, 0); }
+}
+
+/* Winning. Big, brief, and gone — the board underneath is the thing you want to
+   look at once the noise stops. */
+.flourish {
+  position: fixed; inset: 0; z-index: 64;
+  display: grid; place-content: center;
+  pointer-events: none;
+  font-family: var(--display);
+  font-size: clamp(2.2rem, 12vw, 5rem);
+  letter-spacing: -0.03em;
+  text-shadow: 0 6px 0 rgba(6, 12, 9, 0.55);
+  animation: duo-flourish 1.9s ease-out forwards;
+}
+.flourish--win  { color: var(--blend); }
+.flourish--lose { color: var(--muted); }
+@keyframes duo-flourish {
+  0%   { opacity: 0; transform: scale(0.6); }
+  18%  { opacity: 1; transform: scale(1.06); }
+  30%  { transform: scale(1); }
+  75%  { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.04); }
 }

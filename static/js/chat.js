@@ -43,7 +43,18 @@ export function mountChat({ root, socket, bus, you, names }) {
     unread.textContent = String(missed);
     unread.hidden = missed === 0;
   }
+  //: When a drag last ended having actually moved. The `click` a browser fires
+  //: after `pointerup` has to be swallowed — otherwise every attempt to shift
+  //: the bubble also opens the panel.
+  //:
+  //: A timestamp rather than a flag, and checked here rather than swallowed in
+  //: a capture-phase listener. A flag set on drag-end is only cleared by the
+  //: click that follows, and a *cancelled* pointer — a touch the browser turns
+  //: into a scroll, an incoming call — produces no click at all: the flag stays
+  //: armed and eats the next real tap, leaving a bubble that ignores you once.
+  let movedAt = 0;
   toggle?.addEventListener('click', () => {
+    if (performance.now() - movedAt < 300) return;
     // Tapping the handle while it is put away brings it back rather than
     // opening a panel nobody can see.
     if (root.classList.contains('is-away')) { setAway(false); return; }
@@ -92,24 +103,55 @@ export function mountChat({ root, socket, bus, you, names }) {
     if (root.style.left) placeAt(parseFloat(root.style.left), parseFloat(root.style.top));
   });
 
+  /* --- dragging ---------------------------------------------------------
+     Two handles: the panel's header, and the bubble itself. The bubble is also
+     a button, so a drag has to be told apart from a tap — anything past a few
+     pixels is a move, and the click that follows it is swallowed. Without that,
+     every attempt to shift the bubble opens the panel instead. */
   let drag = null;
-  const startDrag = (event) => {
-    // Not on the buttons inside the header.
-    if (event.target.closest('button')) return;
+  const MOVED = 5;
+
+  function startDrag(event) {
+    if (event.target.closest('[data-chat="away"], [data-chat="close"]')) return;
     const box = root.getBoundingClientRect();
-    drag = { dx: event.clientX - box.left, dy: event.clientY - box.top };
-    root.classList.add('is-dragging');
-    grip.setPointerCapture(event.pointerId);
-    event.preventDefault();
-  };
-  grip?.addEventListener('pointerdown', startDrag);
-  grip?.addEventListener('pointermove', (event) => {
+    drag = {
+      dx: event.clientX - box.left,
+      dy: event.clientY - box.top,
+      from: [event.clientX, event.clientY],
+      moved: false,
+      on: event.currentTarget,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveDrag(event) {
     if (!drag) return;
+    if (!drag.moved
+        && Math.hypot(event.clientX - drag.from[0], event.clientY - drag.from[1]) < MOVED) return;
+    drag.moved = true;
+    root.classList.add('is-dragging');
+    event.preventDefault();
     placeAt(event.clientX - drag.dx, event.clientY - drag.dy);
+  }
+
+  //: `clicks` says whether a `click` is coming: `pointerup` produces one and
+  //: `pointercancel` does not, so only the first may arm the suppression. Arming
+  //: it on a cancel — a touch the browser decides was a scroll — swallows the
+  //: user's *next* tap instead of the drag's own, and the bubble ignores them
+  //: once for no reason they can see.
+  function endDrag(clicks) {
+    const moved = drag?.moved;
+    drag = null;
+    root.classList.remove('is-dragging');
+    if (moved && clicks) movedAt = performance.now();
+  }
+
+  [grip, toggle].forEach((handle) => {
+    handle?.addEventListener('pointerdown', startDrag);
+    handle?.addEventListener('pointermove', moveDrag);
+    handle?.addEventListener('pointerup', () => endDrag(true));
+    handle?.addEventListener('pointercancel', () => endDrag(false));
   });
-  const endDrag = () => { drag = null; root.classList.remove('is-dragging'); };
-  grip?.addEventListener('pointerup', endDrag);
-  grip?.addEventListener('pointercancel', endDrag);
 
   /* --- blasts ---------------------------------------------------------- */
   BLASTS.forEach((name) => {

@@ -9,6 +9,7 @@
       <span class="pill mono">← → tourner · ↓ freiner · la voiture accélère seule</span>
       <button type="button" class="btn-ghost" data-race-touch aria-pressed="false">Commandes tactiles</button>
       <button type="button" class="btn-ghost" data-race-fullscreen>Plein écran</button>
+      <button type="button" class="info-dot" data-howto-open aria-label="Comment on joue" title="Comment on joue">i</button>
     </div>
 
     <div class="arena">
@@ -42,6 +43,10 @@
       </div>
     </div>
 
+  </section>
+
+
+    {% include "partials/howto.html" %}
     <p class="muted">
       <strong>La voiture accélère toute seule.</strong> Tu la pointes et tu la
       ralentis — c'est tout. Les plaques dorées donnent un turbo. Hors de la piste, ça freine tout seul —
@@ -55,7 +60,7 @@
       le tracé se croise : deux fois par tour vous arrivez au même endroit par
       deux côtés différents.
     </p>
-  </section>
+    {% include "partials/howto_end.html" %}
 
   {% include "partials/chat.html" %}
 

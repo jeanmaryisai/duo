@@ -7,7 +7,7 @@
       <h2 style="margin:0">Lancer franc</h2>
       <span class="turn" data-ft="turn">…</span>
       <span class="pill mono" data-ft="conditions"></span>
-      <span class="pill mono" data-ft="readout"></span>
+      <button type="button" class="info-dot" data-howto-open aria-label="Comment on joue" title="Comment on joue">i</button>
     </div>
 
     <div class="court">
@@ -20,8 +20,10 @@
 
     <div class="scoreboard" data-ft="board"></div>
 
-    <details class="card card--shared">
-      <summary>Comment on joue</summary>
+  </section>
+
+
+    {% include "partials/howto.html" %}
       <p class="muted" style="margin:.4rem 0 0">
         Glisse depuis le ballon : la direction donne l'angle, la longueur donne la
         force. Le serveur fait voler le ballon — vous voyez tous les deux exactement
@@ -32,8 +34,15 @@
         poussé que pendant qu'il les traverse. Les chevrons montrent le sens, leur
         vitesse montre la force. Passe au-dessus, en dessous, ou sers-t'en.
       </p>
-    </details>
-  </section>
+      {% if match.config.placed %}
+        <p class="muted" style="margin:.4rem 0 0">
+          Dans ce mode, <strong>c'est ton duo qui pose le panier</strong> : glisse-le
+          le long du terrain, entre les deux repères, et lâche — c'est de cette
+          distance qu'il devra tirer. Il posera le tien ensuite. L'air, lui, ne
+          s'achète pas : il reste celui de la manche.
+        </p>
+      {% endif %}
+    {% include "partials/howto_end.html" %}
 
   {% include "partials/chat.html" %}
 

@@ -286,3 +286,92 @@ def test_two_equally_bad_shooters_draw():
     engine.dispatch(match, a, "shoot", {"angle": 80, "power": 0.02})
     engine.dispatch(match, b, "shoot", {"angle": 80, "power": 0.02})
     assert {row["outcome"] for row in engine.results(match)} == {"draw"}
+
+
+# --- your duo puts the hoop down --------------------------------------------
+def placed_match(shots=2):
+    a, b = FakeUser(1), FakeUser(2)
+    match = types.SimpleNamespace(
+        couple=FakeCouple([a, b]), created_by_id=1, pk=11,
+        config={"shots": shots, "tunnels": 0, "walk_back": False, "placed": True},
+        state={},
+    )
+    engine = FreeThrowEngine()
+    match.state = engine.initial_state(match)
+    return engine, match, a, b
+
+
+def test_the_other_one_places_before_anybody_shoots():
+    """The whole mode: they pick the hardest spot they think you can still make,
+    and then you have to make it."""
+    engine, match, a, b = placed_match()
+    assert match.state["phase"] == "place"
+    assert match.state["turn"] == b.pk, "the creator shoots first, so their duo places"
+
+    with pytest.raises(ActionError):
+        engine.dispatch(match, a, "shoot", {"angle": 45, "power": 0.8})
+
+    engine.dispatch(match, b, "place", {"spot": 1.0})
+    assert match.state["phase"] == "shoot"
+    assert match.state["turn"] == a.pk
+
+
+def test_where_they_put_it_is_where_you_shoot_from():
+    engine, match, a, b = placed_match()
+    engine.dispatch(match, b, "place", {"spot": 0.0})
+    near = engine.public_state(match, a)["next"]["distance"]
+
+    engine, match, a, b = placed_match()
+    engine.dispatch(match, b, "place", {"spot": 1.0})
+    far = engine.public_state(match, a)["next"]["distance"]
+
+    assert near == physics.DISTANCES[0]
+    assert far == physics.DISTANCES[-1] > near
+
+
+def test_the_hoop_lands_where_the_finger_pointed():
+    """Placing is continuous, unlike the four seeded presets. Snapping to the
+    nearest of them would put the basket up to thirty units from the touch,
+    which on a phone reads as the tap having missed."""
+    lo, hi = physics.DISTANCES[0], physics.DISTANCES[-1]
+    for spot in (0.13, 0.5, 0.77):
+        engine, match, a, b = placed_match()
+        engine.dispatch(match, b, "place", {"spot": spot})
+        assert engine.public_state(match, a)["next"]["distance"] == \
+            pytest.approx(lo + (hi - lo) * spot)
+
+
+def test_every_spot_they_can_choose_can_still_be_scored():
+    """They may make it hard. They may not make it impossible — a placer who can
+    pick an unmakeable spot is a placer who wins by picking it every time. The
+    span is continuous now, so this samples it rather than listing the presets."""
+    for spot in (0.0, 0.2, 0.34, 0.5, 0.67, 0.85, 1.0):
+        engine, match, a, b = placed_match()
+        engine.dispatch(match, b, "place", {"spot": spot})
+        conditions = engine._conditions(match, 0)
+        assert find_make(conditions.distance, conditions) is not None, \
+            f"nothing scores from the spot at {spot}"
+
+
+def test_placing_alternates_with_shooting():
+    engine, match, a, b = placed_match(shots=2)
+    engine.dispatch(match, b, "place", {"spot": 0.5})
+    engine.dispatch(match, a, "shoot", {"angle": 45, "power": 0.8})
+    # Whoever just shot now places for their duo.
+    assert match.state["phase"] == "place"
+    assert match.state["turn"] == b.pk
+    assert match.state["spot"] is None, "the old spot must not linger"
+
+
+def test_a_nonsense_placement_is_refused():
+    engine, match, a, b = placed_match()
+    for payload in ({"spot": float("nan")}, {"spot": "loin"}, {}):
+        with pytest.raises(ActionError):
+            engine.dispatch(match, b, "place", payload)
+
+
+def test_the_ordinary_modes_have_no_placing_step():
+    engine, match, a, b = make_match()
+    assert match.state["phase"] == "shoot"
+    with pytest.raises(ActionError):
+        engine.dispatch(match, b, "place", {"spot": 0.5})

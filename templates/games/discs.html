@@ -12,6 +12,7 @@
       <h2 style="margin:0">Disques</h2>
       <span class="pill mono">{{ spec.mode_label|default:match.mode }}</span>
       <span class="pill mono">Tire quand tu veux</span>
+      <button type="button" class="info-dot" data-howto-open aria-label="Comment on joue" title="Comment on joue">i</button>
     </div>
 
     {% comment %}
@@ -29,8 +30,10 @@
       </div>
     </div>
 
-    <details class="card card--shared">
-      <summary>Comment on joue</summary>
+  </section>
+
+
+    {% include "partials/howto.html" %}
       <p class="muted" style="margin:.4rem 0 0">
         Ton camp est en bas. Envoie <strong>tous</strong> tes disques de l'autre côté du mur —
         il n'y a qu'une ouverture, au centre. Touche un disque pour le choisir, puis tire
@@ -61,8 +64,7 @@
         Le <strong>sable</strong> mange la vitesse : traverse-le et ton disque s'arrête.
         Le mode <em>L'atelier</em> a tout, la <em>table nue</em> n'a rien.
       </p>
-    </details>
-  </section>
+    {% include "partials/howto_end.html" %}
 
   {% include "partials/chat.html" %}
 
